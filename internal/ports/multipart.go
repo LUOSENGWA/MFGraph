@@ -39,3 +39,11 @@ type VersionedStore interface {
 type DownloadSigner interface {
 	DownloadURL(context.Context, string, string, time.Duration) (string, error)
 }
+
+// StagingStore accepts independently readable, private part objects and
+// can assemble verified versions without fetching the resulting object.
+type StagingStore interface {
+	VersionedStore
+	StageURL(context.Context, string, int64, time.Duration) (string, error)
+	Assemble(context.Context, string, []ObjectInfo) (ObjectInfo, error)
+}

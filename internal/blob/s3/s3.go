@@ -141,7 +141,8 @@ func (s *Store) intact(ctx context.Context, info *ports.ObjectInfo) (bool, error
 		return false, err
 	}
 	if i.Size == info.Size {
-		info.VersionID = i.VersionID
+		i.Hash = info.Hash
+		*info = i
 		return true, nil
 	}
 	s.log.Warn("replacing a damaged stored object", "key", info.Key, "size", i.Size, "expected_size", info.Size)
