@@ -42,6 +42,7 @@ var codeStatus = map[string]int{
 	CodeInvalidRequest:      http.StatusBadRequest,
 	CodeUnauthenticated:     http.StatusUnauthorized,
 	CodeForbidden:           http.StatusForbidden,
+	"capability_denied":     http.StatusForbidden,
 	CodeNotFound:            http.StatusNotFound,
 	CodeConflict:            http.StatusConflict,
 	CodeIdempotencyKeyReuse: http.StatusConflict,

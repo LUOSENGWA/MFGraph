@@ -218,7 +218,7 @@ func kindsOf(rows []hostRow) string {
 func TestMySQLForwarder(t *testing.T) {
 	e := newMySQLEnv(t)
 	actor := "worker-" + strings.Repeat("w", 255-len("worker-")) // 255 bytes
-	p := ports.Principal{Ref: actor, ActorType: "worker", ProjectScope: projectM, OnBehalfOfRef: "manager", OnBehalfOfType: "human"}
+	p := ports.Principal{Ref: actor, ActorType: "worker", Grants: ports.Read | ports.Write, ProjectScope: projectM, OnBehalfOfRef: "manager", OnBehalfOfType: "human"}
 	if err := e.sink.Check(ctx); err != nil {
 		t.Fatalf("readiness check: %v", err)
 	}
@@ -539,7 +539,7 @@ func TestMySQLStalledForwarder(t *testing.T) {
 	}
 	logs := &syncBuffer{}
 	f := outbox.New(e.store, e.sink, outbox.Options{Logger: slog.New(slog.NewTextHandler(logs, nil)), StallFailures: 3})
-	long := ports.Principal{Ref: "agent-" + strings.Repeat("a", 194), ActorType: "worker", ProjectScope: projectM} // 200 bytes
+	long := ports.Principal{Ref: "agent-" + strings.Repeat("a", 194), ActorType: "worker", Grants: ports.Read | ports.Write, ProjectScope: projectM} // 200 bytes
 	if _, err := e.svc.CreateWorkspace(ctx, long, core.CreateWorkspaceRequest{ProjectID: projectM}, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -580,7 +580,7 @@ func TestMySQLStalledForwarder(t *testing.T) {
 
 	// An event that can never be delivered (here: its payload is not an
 	// envelope) is skipped by hand; the next event goes out.
-	short := ports.Principal{Ref: "manager", ActorType: "human", ProjectScope: projectM}
+	short := ports.Principal{Ref: "manager", ActorType: "human", Grants: ports.Read | ports.Write, ProjectScope: projectM}
 	if _, err := e.svc.CreateWorkspace(ctx, short, core.CreateWorkspaceRequest{ProjectID: projectM}, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -641,7 +641,7 @@ func TestMySQLDuplicateUnderAnyKeyName(t *testing.T) {
 	if st, err := e.sink.UniqueEventIDIndex(ctx); err != nil || st != outbox.IndexUnique {
 		t.Fatalf("index under another name: %v %v", st, err)
 	}
-	p := ports.Principal{Ref: "manager", ActorType: "human", ProjectScope: projectM}
+	p := ports.Principal{Ref: "manager", ActorType: "human", Grants: ports.Read | ports.Write, ProjectScope: projectM}
 	if _, err := e.svc.CreateWorkspace(ctx, p, core.CreateWorkspaceRequest{ProjectID: projectM}, ""); err != nil {
 		t.Fatal(err)
 	}

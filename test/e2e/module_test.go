@@ -289,7 +289,7 @@ func defaultClaims(project string) claims {
 
 func (c claims) headers() map[string]string {
 	h := map[string]string{}
-	for k, v := range map[string]string{"Internal-Token": c.token, "Actor": c.actor, "Actor-Type": c.actorType, "Project": c.project,
+	for k, v := range map[string]string{"MFGraph-Capabilities": "read,write", "Internal-Token": c.token, "Actor": c.actor, "Actor-Type": c.actorType, "Project": c.project,
 		"On-Behalf-Of": c.obo, "On-Behalf-Of-Type": c.oboType} {
 		if v != "" {
 			h[modPrefix+k] = v
@@ -1304,5 +1304,32 @@ func TestModuleModeConfig(t *testing.T) {
 	short.token = "dev-token"
 	if r := s.do(short, "GET", modBase+"/workspaces/01JD3X5Q8Z9W2V4T6R8P0N2MZZ", nil, nil); r.status != 404 {
 		t.Fatalf("a request with the short token: %d", r.status)
+	}
+}
+
+func TestModuleGrantBoundaries(t *testing.T) {
+	m := newModuleEnv(t)
+	m.migrate()
+	s := m.start(nil)
+	actor := defaultClaims(projP)
+	ws, _ := s.workspace(actor)
+	header := func(g string) map[string]string { return map[string]string{modPrefix + "MFGraph-Capabilities": g} }
+	for _, g := range []string{"", "read,owner", "write,write"} {
+		r := s.do(actor, "GET", modBase+"/workspaces/"+ws, nil, header(g))
+		s.expect(r, "invalid grant", 401, nil)
+	}
+	r := s.do(actor, "GET", modBase+"/workspaces/"+ws, nil, header("read"))
+	s.expect(r, "visible", 200, nil)
+	for _, c := range []struct {
+		project string
+		status  int
+	}{{projP, 403}, {projQ, 404}} {
+		h := header("read")
+		h["Content-Type"] = "application/octet-stream"
+		r = s.do(defaultClaims(c.project), "PUT", modBase+"/objects/"+ws, strings.NewReader("no"), h)
+		s.expect(r, "scope before grant", c.status, nil)
+		if c.status == 403 && r.code() != "capability_denied" {
+			t.Fatal(r.code())
+		}
 	}
 }

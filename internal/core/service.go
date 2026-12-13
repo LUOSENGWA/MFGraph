@@ -252,6 +252,8 @@ func (s *Service) check(ctx context.Context, p ports.Principal, action ports.Act
 	switch err := s.d.Authz.Check(ctx, p, action, res); {
 	case err == nil:
 		return nil
+	case errors.Is(err, ports.ErrCapabilityDenied):
+		return &Error{Code: "capability_denied", Message: "missing capability for " + string(action), Err: err}
 	case errors.Is(err, ports.ErrForbidden):
 		return &Error{Code: CodeForbidden, Message: "not allowed to " + string(action), Err: err}
 	case errors.Is(err, ports.ErrNotFound):

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -43,6 +44,7 @@ const (
 	EnvSmallFileBytes      = "MFGRAPH_SMALL_FILE_BYTES"
 	EnvMaxJSONBodyBytes    = "MFGRAPH_MAX_JSON_BODY_BYTES"
 	EnvMaxCommitChanges    = "MFGRAPH_MAX_COMMIT_CHANGES"
+	EnvActorGrants         = "MFGRAPH_ACTOR_GRANTS"
 	EnvAuthTokens          = "MFGRAPH_AUTH_TOKENS"
 	EnvLogLevel            = "MFGRAPH_LOG_LEVEL"
 	EnvLogFormat           = "MFGRAPH_LOG_FORMAT"
@@ -62,7 +64,7 @@ const (
 var Variables = []string{
 	EnvMode, EnvHTTPAddr, EnvAPIPrefix, EnvRoutePrefix, EnvDBDSN, EnvDSN, EnvOpsDSN, EnvMigrateOnStart,
 	EnvKernelMigrations, EnvStorageRoot, EnvDataDir, EnvTenantID, EnvMaxUploadBytes, EnvMaxJSONBodyBytes, EnvPackBytes, EnvSmallFileBytes,
-	EnvMaxCommitChanges, EnvAuthTokens, EnvLogLevel, EnvLogFormat, EnvLogPseudonymKey, EnvShutdownTimeout,
+	EnvMaxCommitChanges, EnvAuthTokens, EnvActorGrants, EnvLogLevel, EnvLogFormat, EnvLogPseudonymKey, EnvShutdownTimeout,
 	EnvIdempotencyLease, EnvTrustedHeaderPrefix, EnvInternalTokenHeader, EnvOutboxTable, EnvModuleID, EnvModuleSocket,
 	EnvModuleInternalToken, EnvBlobBackend, EnvS3Endpoint, EnvS3Bucket, EnvAWSRegion, EnvAWSAccessKey, EnvAWSSecretKey, EnvAWSSessionToken,
 }
@@ -202,7 +204,8 @@ type Config struct {
 	// from the actor reference, and whitespace around an entry is ignored;
 	// an actor reference given here therefore cannot contain ','. Module
 	// mode ignores them (with a warning).
-	AuthTokens map[string]string
+	AuthTokens  map[string]string
+	ActorGrants map[string]string
 	// LogLevel and LogFormat ("json" or "text") configure log/slog. Logs at
 	// info level and above identify a caller only by the pseudonym of its
 	// actor reference ("actor", actorref.Pseudonymizer); raw actor
@@ -506,6 +509,11 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if c.AuthTokens, err = parseTokens(getenv(EnvAuthTokens)); err != nil {
 		return Config{}, err
+	}
+	if raw := getenv(EnvActorGrants); !module && raw != "" {
+		if json.Unmarshal([]byte(raw), &c.ActorGrants) != nil || c.ActorGrants == nil {
+			return Config{}, fmt.Errorf("config: %s must map actor references to grants", EnvActorGrants)
+		}
 	}
 	if module && len(c.AuthTokens) > 0 {
 		c.warnings = append(c.warnings, EnvAuthTokens+" is ignored in module mode: the host platform authenticates callers")

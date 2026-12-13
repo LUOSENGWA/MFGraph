@@ -334,7 +334,7 @@ func authenticator(cfg config.Config, logger *slog.Logger) (ports.Authenticator,
 	if len(cfg.AuthTokens) == 0 {
 		logger.Warn("no " + config.EnvAuthTokens + " configured: every authenticated endpoint answers 401")
 	}
-	return api.NewStaticTokens(cfg.AuthTokens)
+	return api.NewGrantedTokens(cfg.AuthTokens, cfg.ActorGrants)
 }
 
 // serve runs the HTTP server on ln until ctx is canceled, then shuts down

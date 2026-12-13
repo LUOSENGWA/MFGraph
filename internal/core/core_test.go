@@ -30,8 +30,8 @@ var ctx = context.Background()
 const tenant = "00000000000000000000000000"
 
 var (
-	alice = ports.Principal{Ref: "alice"}
-	bob   = ports.Principal{Ref: "01JD3X5Q8Z9W2V4T6R8P0N2MB0", PrincipalUID: "01JD3X5Q8Z9W2V4T6R8P0N2MB0"}
+	alice = ports.Principal{Grants: ports.Read | ports.Write, Ref: "alice"}
+	bob   = ports.Principal{Grants: ports.Read | ports.Write, Ref: "01JD3X5Q8Z9W2V4T6R8P0N2MB0", PrincipalUID: "01JD3X5Q8Z9W2V4T6R8P0N2MB0"}
 )
 
 type env struct {

@@ -7,6 +7,8 @@ type Action string
 
 // Actions of the first core slice.
 const (
+	ActionWorkspaceAdmin  Action = "workspace:admin"
+	ActionProjectWrite    Action = "project:write"
 	ActionProjectCreate   Action = "project:create"
 	ActionProjectRead     Action = "project:read"
 	ActionWorkspaceCreate Action = "workspace:create"
