@@ -217,6 +217,9 @@ func (s *Service) CompleteUpload(ctx context.Context, p ports.Principal, id stri
 					if v.Expires <= s.nowUs() {
 						return uploadExpired()
 					}
+					if err = s.preflight(ctx, tx, p, ws, []string{v.Path}, contenthash.Hash{}, contenthash.Hash{}); err != nil {
+						return err
+					}
 					if _, _, err = s.recordUpload(ctx, tx, ws.ID, h, v.Size, v.Chunking, es, v.Size, p.Quota); err != nil {
 						return err
 					}

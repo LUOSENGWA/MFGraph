@@ -212,7 +212,12 @@ func (s *Service) Commit(ctx context.Context, p ports.Principal, workspaceID str
 			}
 			return CommitResult{}, mapErr(err, "pack")
 		}
+		paths := make([]string, len(changes))
+		for i, c := range changes {
+			paths[i] = c.Path
+		}
 		return s.record(ctx, p, ws, branch, head, record{
+			paths: paths,
 			packs: packs,
 			root:  res.Root, delta: res.Delta, trigger: ports.TriggerManual, message: req.Message,
 			live: hashes, event: ports.EventCommitCreated,
@@ -313,6 +318,7 @@ func (s *Service) putNodes(ctx context.Context, ws ports.Workspace, nodes map[co
 
 // record is a new snapshot to record.
 type record struct {
+	paths        []string
 	root         contenthash.Hash
 	delta        tree.Stats
 	counts       *tree.Stats // the new counts, when not base + delta
@@ -384,6 +390,19 @@ func (s *Service) record(ctx context.Context, p ports.Principal, ws ports.Worksp
 	}
 	errCAS := errors.New("generation changed")
 	err = s.d.Store.WithTx(ctx, func(ctx context.Context, tx ports.Tx) error {
+		if err := s.preflight(ctx, tx, p, ws, r.paths, head.root, r.root); err != nil {
+			return err
+		}
+		current, err := s.d.Store.GetBranch(ctx, tx, branch.ID)
+		if err != nil {
+			return err
+		}
+		if current.Status != ports.StatusActive {
+			return newError(CodeConflict, "archived branch", nil)
+		}
+		if current.HeadSnapshotID != branch.HeadSnapshotID || current.Generation != branch.Generation {
+			return errCAS
+		}
 		ok, err := s.d.Store.UpdateBranchHead(ctx, tx, branch.ID, ws.ID, branch.Generation, snap.ID, now)
 		if err != nil {
 			return err
@@ -493,6 +512,7 @@ func (s *Service) Restore(ctx context.Context, p ports.Principal, snapshotID str
 			r.root = target.RootTreeHash
 			r.counts = &tree.Stats{Files: target.EntryCount, Bytes: target.TotalBytes}
 		} else {
+			r.paths = []string{nfc}
 			g := s.getter(ws)
 			var res tree.Result
 			e, segs, err := tree.LookupPath(ctx, g, target.RootTreeHash, raw, nfc)

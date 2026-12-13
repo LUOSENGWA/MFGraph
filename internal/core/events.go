@@ -127,9 +127,9 @@ var eventData = map[string]any{
 	ports.EventSnapshotRestored: restoreData{},
 	ports.EventBranchUpdated:    branchUpdatedData{},
 	ports.EventSnapshotCreated:  nil,
-	ports.EventLockAcquired:     nil,
-	ports.EventLockReleased:     nil,
-	ports.EventLockExpired:      nil,
+	ports.EventLockAcquired:     lockAcquiredData{},
+	ports.EventLockReleased:     lockReleasedData{},
+	ports.EventLockExpired:      lockExpiredData{},
 }
 
 // Lock payloads are separate from the lease returned to a holder.

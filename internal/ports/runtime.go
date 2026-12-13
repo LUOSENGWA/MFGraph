@@ -39,7 +39,7 @@ var (
 	EventKinds = []string{EventWorkspaceCreated, EventBranchCreated, EventCommitCreated, EventSnapshotRestored,
 		EventBranchUpdated, EventSnapshotCreated, EventLockAcquired, EventLockReleased, EventLockExpired}
 	EmittedEventKinds = []string{EventWorkspaceCreated, EventBranchCreated, EventCommitCreated, EventSnapshotRestored,
-		EventBranchUpdated}
+		EventBranchUpdated, EventLockAcquired, EventLockReleased, EventLockExpired}
 )
 
 // Event is one outbox row (table outbox_events). It is written with status

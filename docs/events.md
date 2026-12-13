@@ -75,17 +75,15 @@ example above is that of `mfgraph.workspace_created` for project
 | `mfgraph.snapshot_restored` | a restore creates a snapshot; followed by `mfgraph.branch_updated` with reason `restore` | `workspace_id`, `snapshot_id`, `branch_id`, `ref_name`, `root_tree_hash`, `parent_ids`, `trigger_kind`, `entry_count`, `total_bytes`, `on_behalf_of`, `restored_from` |
 | `mfgraph.branch_updated` | a commit or a restore moved the head of a branch | `workspace_id`, `branch_id`, `ref_name`, `head_snapshot_id`, `previous_head_snapshot_id`, `generation`, `reason` |
 | `mfgraph.snapshot_created` | registered, not emitted by this version: it is reserved for snapshots made explicitly (a checkpoint, or a snapshot taken before a restore). This version creates snapshots only by commits and restores, which have their own events, and a restore keeps the history, so it needs no snapshot before it. The version that adds explicit snapshots emits it and lists its fields here. | — |
-| `mfgraph.lock_acquired` | acquisition or takeover (reserved for 0.1.1) | `lock_id`, `workspace_id`, `mode`, `expires_at_us` |
-| `mfgraph.lock_released` | release (reserved for 0.1.1) | `lock_id`, `workspace_id`, `mode` |
-| `mfgraph.lock_expired` | first observation of expiration (reserved for 0.1.1) | `lock_id`, `workspace_id`, `expired_at_us` |
+| `mfgraph.lock_acquired` | acquisition or takeover | `lock_id`, `workspace_id`, `mode`, `expires_at_us` |
+| `mfgraph.lock_released` | release | `lock_id`, `workspace_id`, `mode` |
+| `mfgraph.lock_expired` | first observation of expiration | `lock_id`, `workspace_id`, `expired_at_us` |
 
 Only the listed fields may appear in lock event data. Inspect paths through the
 authorized lock listing. Never include a path prefix, fencing token or release
 reason in an event. Lease times are Unix microseconds from the database clock.
 
-This version therefore emits five kinds: `mfgraph.workspace_created`,
-`mfgraph.branch_created`, `mfgraph.commit_created`,
-`mfgraph.snapshot_restored` and `mfgraph.branch_updated`. The additional kinds are reserved until their producers ship.
+Lease changes and their events commit together. Break-glass releases the existing lease. A takeover also acquires a new lease. Renewal updates the heartbeat without a new event.
 
 ## Data fields
 

@@ -284,6 +284,22 @@ func TestEnvelopeWithoutTenant(t *testing.T) {
 	if _, err := svc.Restore(ctx, workerP, c1.SnapshotID, core.RestoreRequest{BranchID: ws.MainBranchID, ExpectedGeneration: 3}, ""); err != nil {
 		t.Fatal(err)
 	}
+	l, err := svc.Acquire(ctx, workerP, ws.Workspace.ID, core.LeaseRequest{Mode: "shared"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder := workerP
+	holder.Proof = ports.LockProof{ID: l.ID, Token: l.Token}
+	if _, err := svc.UpdateLease(ctx, holder, l.ID, "release", core.LeaseRequest{}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Acquire(ctx, workerP, ws.Workspace.ID, core.LeaseRequest{Mode: "shared", TTL: 1}, ""); err != nil {
+		t.Fatal(err)
+	}
+	clock.Advance(2 * time.Second)
+	if err := svc.SweepLeases(ctx); err != nil {
+		t.Fatal(err)
+	}
 	rows, _ := store.Events(ctx)
 	kinds := map[string]bool{}
 	var walk func(path string, v any)
