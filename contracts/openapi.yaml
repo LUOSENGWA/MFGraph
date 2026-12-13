@@ -692,6 +692,8 @@ paths:
         quota_exceeded, request_too_large, rate_limited, unauthenticated, capability_denied,
         not_found, db_unavailable, storage_unavailable.
       parameters:
+        - $ref: '#/components/parameters/LeaseIdHeader'
+        - $ref: '#/components/parameters/FenceHeader'
         - $ref: '#/components/parameters/UploadId'
         - $ref: '#/components/parameters/RequestId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -851,6 +853,8 @@ paths:
         when it was uploaded but its object is gone from storage),
         `invalid_path` (422).
       parameters:
+        - $ref: '#/components/parameters/LeaseIdHeader'
+        - $ref: '#/components/parameters/FenceHeader'
         - $ref: '#/components/parameters/WorkspaceId'
         - $ref: '#/components/parameters/RequestId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -1158,6 +1162,8 @@ paths:
         `file_dir_conflict` when a directory above `path` is a file in the
         head).
       parameters:
+        - $ref: '#/components/parameters/LeaseIdHeader'
+        - $ref: '#/components/parameters/FenceHeader'
         - $ref: '#/components/parameters/SnapshotId'
         - $ref: '#/components/parameters/RequestId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -1221,6 +1227,218 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/Error'
+  /api/v1/workspaces/{workspace_id}/locks:
+    post:
+      operationId: acquireLock
+      summary: Acquire a workspace lease
+      description: |
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/WorkspaceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcquireLease'
+      responses:
+        '201':
+          description: Acquire a workspace lease
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaseCredential'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        default:
+          $ref: '#/components/responses/Error'
+    get:
+      operationId: listLocks
+      summary: List active leases without credentials
+      description: |
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/WorkspaceId'
+        - name: path_prefix
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List active leases without credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaseList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/locks/{lock_id}/renew:
+    post:
+      operationId: renewLock
+      summary: Renew an existing lease
+      description: |
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/LockId'
+        - $ref: '#/components/parameters/FenceHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenewLease'
+      responses:
+        '200':
+          description: Renew an existing lease
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaseCredential'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/locks/{lock_id}:
+    delete:
+      operationId: releaseLock
+      summary: Release a lease
+      description: |
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/LockId'
+        - $ref: '#/components/parameters/FenceHeader'
+      responses:
+        '204':
+          description: Release a lease
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/locks/{lock_id}/break-glass:
+    post:
+      operationId: breakLock
+      summary: Force release with an audit reason
+      description: |
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/LockId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminLease'
+      responses:
+        '204':
+          description: Force release with an audit reason
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/locks/{lock_id}/takeover:
+    post:
+      operationId: takeoverLock
+      summary: Replace a lease and invalidate the old credential
+      description: |
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/LockId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminLease'
+      responses:
+        '200':
+          description: Replace a lease and invalidate the old credential
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaseCredential'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        default:
+          $ref: '#/components/responses/Error'
 components:
   securitySchemes:
     bearerAuth:
@@ -1251,6 +1469,23 @@ components:
         type: string
         enum: [nosniff]
   parameters:
+    LeaseIdHeader:
+      name: X-MFGraph-Lock-Id
+      in: header
+      schema:
+        type: string
+    FenceHeader:
+      name: X-MFGraph-Fencing-Token
+      in: header
+      schema:
+        type: integer
+        format: int64
+    LockId:
+      name: lock_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ULID'
     RequestId:
       name: X-Request-Id
       in: header
@@ -1602,6 +1837,86 @@ components:
         quota_bytes:
           type: integer
           format: int64
+    AcquireLease:
+      type: object
+      required: [path_prefix, mode]
+      properties:
+        path_prefix:
+          type: string
+        mode:
+          type: string
+        ttl_seconds:
+          type: integer
+          format: int64
+        holder_instance_id:
+          type: string
+        reason:
+          type: string
+    LeaseCredential:
+      type: object
+      required: [lock_id, fencing_token, mode, expires_at_us]
+      properties:
+        lock_id:
+          $ref: '#/components/schemas/ULID'
+        fencing_token:
+          type: integer
+          format: int64
+        mode:
+          type: string
+        expires_at_us:
+          type: integer
+          format: int64
+    LeaseSummary:
+      type: object
+      required: [lock_id, workspace_id, path_prefix, mode, expires_at_us, owner_ref]
+      properties:
+        lock_id:
+          $ref: '#/components/schemas/ULID'
+        workspace_id:
+          $ref: '#/components/schemas/ULID'
+        path_prefix:
+          type: string
+        mode:
+          type: string
+        expires_at_us:
+          type: integer
+          format: int64
+        owner_ref:
+          $ref: '#/components/schemas/ActorRef'
+        owner_principal_uid:
+          type: string
+          nullable: true
+          pattern: '^[0-7][0-9A-HJKMNP-TV-Z]{25}$'
+        owner_type:
+          type: string
+    LeaseList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeaseSummary'
+    RenewLease:
+      type: object
+      properties:
+        ttl_seconds:
+          type: integer
+          format: int64
+        fencing_token:
+          type: integer
+          format: int64
+    AdminLease:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+        ttl_seconds:
+          type: integer
+          format: int64
+        holder_instance_id:
+          type: string
     ULID:
       type: string
       description: ULID, 26 uppercase Crockford base32 characters.

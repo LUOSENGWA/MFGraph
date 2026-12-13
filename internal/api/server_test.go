@@ -233,6 +233,12 @@ func TestEveryOperationAnswers503WithoutDatabase(t *testing.T) {
 	srv := newServer(t)
 	commit := `{"branch_id":"` + ulid1 + `","expected_generation":1,"message":"m","changes":[{"path":"a.txt","hash":"` + hashA + `"}]}`
 	cases := []struct{ op, method, path, body, ctype string }{
+		{"acquireLock", "POST", "/api/v1/workspaces/01JD3X5Q8Z9W2V4T6R8P0N2M4K/locks", "{}", "application/json"},
+		{"listLocks", "GET", "/api/v1/workspaces/01JD3X5Q8Z9W2V4T6R8P0N2M4K/locks", "", ""},
+		{"renewLock", "POST", "/api/v1/locks/01JD3X5Q8Z9W2V4T6R8P0N2M4K/renew", "{}", "application/json"},
+		{"releaseLock", "DELETE", "/api/v1/locks/01JD3X5Q8Z9W2V4T6R8P0N2M4K", "", ""},
+		{"breakLock", "POST", "/api/v1/locks/01JD3X5Q8Z9W2V4T6R8P0N2M4K/break-glass", "{}", "application/json"},
+		{"takeoverLock", "POST", "/api/v1/locks/01JD3X5Q8Z9W2V4T6R8P0N2M4K/takeover", "{}", "application/json"},
 		{"getWorkspaceUsage", "GET", "/api/v1/workspaces/01JD3X5Q8Z9W2V4T6R8P0N2M4K/usage", "", ""},
 		{"listUploads", "GET", "/api/v1/workspaces/" + ulid1 + "/uploads", "", ""},
 		{"initUpload", "POST", "/api/v1/workspaces/" + ulid1 + "/uploads", `{"path":"a","size_bytes":1}`, "application/json"},

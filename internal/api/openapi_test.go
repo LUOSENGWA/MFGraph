@@ -41,6 +41,12 @@ func TestOpenAPIValid(t *testing.T) {
 // operations of the first core slice; adding or removing one is a contract
 // change and must be reflected here.
 var wantOperations = []string{
+	"POST /api/v1/workspaces/{workspace_id}/locks",
+	"GET /api/v1/workspaces/{workspace_id}/locks",
+	"POST /api/v1/locks/{lock_id}/renew",
+	"DELETE /api/v1/locks/{lock_id}",
+	"POST /api/v1/locks/{lock_id}/break-glass",
+	"POST /api/v1/locks/{lock_id}/takeover",
 	"GET /api/v1/workspaces/{workspace_id}/usage",
 	"GET /healthz", "GET /readyz",
 	"POST /api/v1/workspaces/{workspace_id}/uploads", "GET /api/v1/workspaces/{workspace_id}/uploads", "GET /api/v1/uploads/{upload_id}", "DELETE /api/v1/uploads/{upload_id}",
