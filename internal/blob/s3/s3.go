@@ -83,7 +83,11 @@ func storageErr(err error) error {
 }
 
 func (s *Store) Stat(ctx context.Context, key string) (ports.ObjectInfo, error) {
-	i, err := s.client.StatObject(ctx, s.bucket, key, minio.StatObjectOptions{})
+	return s.StatVersion(ctx, key, "")
+}
+
+func (s *Store) StatVersion(ctx context.Context, key, version string) (ports.ObjectInfo, error) {
+	i, err := s.client.StatObject(ctx, s.bucket, key, minio.StatObjectOptions{VersionID: version})
 	if err != nil {
 		return ports.ObjectInfo{}, storageErr(err)
 	}
@@ -91,7 +95,11 @@ func (s *Store) Stat(ctx context.Context, key string) (ports.ObjectInfo, error) 
 }
 
 func (s *Store) Get(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error) {
-	i, err := s.Stat(ctx, key)
+	return s.GetVersion(ctx, key, "", offset, length)
+}
+
+func (s *Store) GetVersion(ctx context.Context, key, version string, offset, length int64) (io.ReadCloser, error) {
+	i, err := s.StatVersion(ctx, key, version)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +113,7 @@ func (s *Store) Get(ctx context.Context, key string, offset, length int64) (io.R
 	if n == 0 {
 		return io.NopCloser(bytes.NewReader(nil)), nil
 	}
-	opts := minio.GetObjectOptions{}
+	opts := minio.GetObjectOptions{VersionID: i.VersionID}
 	if err := opts.SetMatchETag(i.ETag); err != nil {
 		return nil, err
 	}
@@ -215,6 +223,9 @@ func (s *Store) put(ctx context.Context, dir string, r io.Reader, limit, exact i
 	key := keyOf(sum)
 	info := ports.ObjectInfo{Key: key, Size: uploaded.Size, Hash: sum}
 	if ok, err := s.intact(ctx, key, info.Size); ok || err != nil {
+		if err == nil {
+			info, err = s.published(ctx, info)
+		}
 		return info, false, err
 	}
 	dst := minio.CopyDestOptions{Bucket: s.bucket, Object: key}
@@ -224,7 +235,11 @@ func (s *Store) put(ctx context.Context, dir string, r io.Reader, limit, exact i
 	} else {
 		_, err = s.client.ComposeObject(ctx, dst, src)
 	}
-	return info, err == nil, storageErr(err)
+	if err != nil {
+		return zero, false, storageErr(err)
+	}
+	info, err = s.published(ctx, info)
+	return info, err == nil, err
 }
 
 // Single-PUT backends require a known content length. Verify the stream on
@@ -254,11 +269,18 @@ func (s *Store) putSingle(ctx context.Context, r io.Reader, limit, exact int64, 
 	}
 	info := ports.ObjectInfo{Key: keyOf(sum), Size: n, Hash: sum}
 	if ok, err := s.intact(ctx, info.Key, n); ok || err != nil {
+		if err == nil {
+			info, err = s.published(ctx, info)
+		}
 		return info, false, err
 	}
 	_, err = s.client.Client.PutObject(ctx, s.bucket, info.Key, io.NewSectionReader(f, 0, n), n,
 		minio.PutObjectOptions{DisableMultipart: true})
-	return info, err == nil, storageErr(err)
+	if err != nil {
+		return zero, false, storageErr(err)
+	}
+	info, err = s.published(ctx, info)
+	return info, err == nil, err
 }
 
 // Remove just the temporary version from this call, even on cancellation.
@@ -291,4 +313,28 @@ func (s *Store) Check(ctx context.Context) error {
 	}
 	rmErr := s.client.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{VersionID: i.VersionID})
 	return storageErr(errors.Join(err, rmErr))
+}
+
+func (s *Store) published(ctx context.Context, info ports.ObjectInfo) (ports.ObjectInfo, error) {
+	cur, err := s.Stat(ctx, info.Key)
+	if err == nil && cur.Size != info.Size {
+		return info, ports.ErrSizeMismatch
+	}
+	info.VersionID = cur.VersionID
+	return info, err
+}
+
+func (s *Store) DownloadURL(ctx context.Context, key, version string, ttl time.Duration) (string, error) {
+	if ttl < time.Second || ttl > 15*time.Minute {
+		return "", errors.New("invalid download lifetime")
+	}
+	params := url.Values{}
+	if version != "" {
+		params.Set("versionId", version)
+	}
+	u, err := s.client.PresignedGetObject(ctx, s.bucket, key, ttl, params)
+	if err != nil {
+		return "", errors.New("cannot sign download")
+	}
+	return u.String(), nil
 }

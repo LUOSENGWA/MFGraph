@@ -3,6 +3,7 @@ package ports
 import (
 	"context"
 	"errors"
+	"io"
 	"time"
 )
 
@@ -25,4 +26,15 @@ type MultipartStore interface {
 	// An empty ID reclaims incomplete uploads for this exact private key
 	// after StartMultipart's reply was lost.
 	AbortMultipart(ctx context.Context, key, id string) error
+}
+
+// VersionedStore binds reads and removal to an exact immutable object.
+type VersionedStore interface {
+	StatVersion(context.Context, string, string) (ObjectInfo, error)
+	GetVersion(context.Context, string, string, int64, int64) (io.ReadCloser, error)
+	DeleteVersion(context.Context, string, string) error
+}
+
+type DownloadSigner interface {
+	DownloadURL(context.Context, string, string, time.Duration) (string, error)
 }

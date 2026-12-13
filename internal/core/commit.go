@@ -377,7 +377,7 @@ func (s *Service) record(ctx context.Context, p ports.Principal, ws ports.Worksp
 				return err
 			}
 			for _, c := range w.Chunks {
-				e := ports.Extent{Key: w.Pack.Key, Offset: c.Offset, Length: c.Length, ChunkHash: c.Hash}
+				e := ports.Extent{Key: w.Pack.Key, Version: w.Pack.Version, Offset: c.Offset, Length: c.Length, ChunkHash: c.Hash}
 				if _, err := s.d.Store.SetExtents(ctx, tx, ws.ID, c.Hash, ports.LayoutPack, []ports.Extent{e}, now); err != nil {
 					return err
 				}

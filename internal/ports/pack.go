@@ -8,9 +8,9 @@ import (
 
 // Pack is an immutable physical object. Key is relative to one workspace.
 type Pack struct {
-	ID, Key string
-	Hash    contenthash.Hash
-	Size    int64
+	ID, Key, Version string
+	Hash             contenthash.Hash
+	Size             int64
 }
 
 type PackChunk struct {

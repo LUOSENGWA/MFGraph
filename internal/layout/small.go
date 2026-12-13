@@ -89,5 +89,5 @@ func flush(ctx context.Context, objects ports.BlobStore, prefix string, tmp *os.
 	if info.Size != size {
 		return ports.PackWrite{}, fmt.Errorf("pack length %d, expected %d", info.Size, size)
 	}
-	return ports.PackWrite{Pack: ports.Pack{ID: id, Hash: info.Hash, Key: PackKey(info.Hash), Size: size}, Chunks: chunks}, nil
+	return ports.PackWrite{Pack: ports.Pack{ID: id, Version: info.VersionID, Hash: info.Hash, Key: PackKey(info.Hash), Size: size}, Chunks: chunks}, nil
 }

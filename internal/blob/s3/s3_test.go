@@ -210,3 +210,49 @@ func TestPrivateDirectoryReclaimsAllVersions(t *testing.T) {
 		t.Fatalf("expected the sibling version, got %d", survivors)
 	}
 }
+
+func TestVersionBoundDownloads(t *testing.T) {
+	f := testStore(t)
+	ctx := context.Background()
+	if err := f.client.EnableVersioning(ctx, f.bucket); err != nil {
+		t.Fatal(err)
+	}
+	const key = "ws/objects/file"
+	f.Corrupt(key, []byte("old"))
+	first, err := f.Stat(ctx, key)
+	if err != nil || first.VersionID == "" {
+		t.Fatalf("missing version %v", err)
+	}
+	defer f.DeleteVersion(ctx, key, first.VersionID)
+	f.Corrupt(key, []byte("new"))
+	second, err := f.Stat(ctx, key)
+	if err != nil || second.VersionID == first.VersionID {
+		t.Fatal("new version missing")
+	}
+	defer f.DeleteVersion(ctx, key, second.VersionID)
+	verify := func(r io.ReadCloser) {
+		t.Helper()
+		defer r.Close()
+		b, err := io.ReadAll(r)
+		if err != nil || string(b) != "old" {
+			t.Fatal("download not pinned to the original version")
+		}
+	}
+	r, err := f.GetVersion(ctx, key, first.VersionID, 0, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verify(r)
+	if _, err := f.DownloadURL(ctx, key, first.VersionID, time.Hour); err == nil {
+		t.Error("accepted long-lived signature")
+	}
+	u, err := f.DownloadURL(ctx, key, first.VersionID, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Get(u)
+	if err != nil {
+		t.Fatal("signed GET failed")
+	}
+	verify(resp.Body)
+}

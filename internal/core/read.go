@@ -6,6 +6,9 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
+
+	"github.com/LUOSENGWA/MFGraph/internal/storagekey"
 
 	"github.com/LUOSENGWA/MFGraph/internal/contenthash"
 	"github.com/LUOSENGWA/MFGraph/internal/layout"
@@ -261,4 +264,33 @@ func (s *Service) Diff(ctx context.Context, p ports.Principal, snapshotID, baseI
 		out.NextCursor = encodeCursor(cursorDiff, items[len(items)-1].Path)
 	}
 	return out, nil
+}
+
+// SignedURL returns an empty URL when the caller must use the file proxy.
+// A pack must never be exposed, even when only one slice is referenced.
+func (f *File) SignedURL(ctx context.Context, ttl time.Duration) (string, error) {
+	src := f.s.source(f.ws)
+	signer, ok := src.Objects.(ports.DownloadSigner)
+	if !ok {
+		return "", nil
+	}
+	b, err := f.s.d.Store.GetBlob(ctx, nil, f.ws.ID, f.Entry.Hash)
+	if err == nil && b.Size != f.Entry.Size {
+		err = ports.ErrInvalidLayout
+	}
+	if err == nil && b.Chunking != "" && b.Chunking != ports.LayoutWhole {
+		return "", nil
+	}
+	var es []ports.Extent
+	if err == nil {
+		es, err = src.Check(ctx, b)
+	}
+	if layout.Missing(err) {
+		return "", blobMissing(ReasonMissingInStorage, "the file is missing or damaged", []string{f.Entry.Hash.String()})
+	}
+	if err != nil {
+		return "", mapErr(err, "object")
+	}
+	u, err := signer.DownloadURL(ctx, storagekey.Join(src.Prefix, es[0].Key), es[0].Version, ttl)
+	return u, mapErr(err, "download")
 }

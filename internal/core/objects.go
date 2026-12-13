@@ -62,7 +62,7 @@ func (s *Service) PutObject(ctx context.Context, p ports.Principal, req PutObjec
 		if err := s.d.Store.InsertBlob(ctx, tx, blob); err != nil {
 			return err
 		}
-		ok, err := s.d.Store.SetExtents(ctx, tx, ws.ID, blob.Hash, ports.LayoutWhole, []ports.Extent{{Key: blob.StorageKey, Length: blob.Size}}, blob.CreatedAtUs)
+		ok, err := s.d.Store.SetExtents(ctx, tx, ws.ID, blob.Hash, ports.LayoutWhole, []ports.Extent{{Key: blob.StorageKey, Version: info.VersionID, Length: blob.Size}}, blob.CreatedAtUs)
 		if err != nil {
 			return err
 		}
