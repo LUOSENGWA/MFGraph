@@ -73,7 +73,7 @@ bundle-check:
 build:
 	$(GO) build ./...
 	$(GO) build -ldflags "$(LDFLAGS)" -o $(BIN)/mfgraph-server ./cmd/mfgraph-server
-	$(GO) build -ldflags "$(LDFLAGS)" -o $(BIN)/mfgraph ./cmd/mfgraph
+	$(GO) build -ldflags "$(LDFLAGS)" -o $(BIN)/mfg ./cmd/mfg
 
 ## test: unit tests (no database, no network)
 test:

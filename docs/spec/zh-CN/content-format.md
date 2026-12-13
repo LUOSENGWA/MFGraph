@@ -284,4 +284,4 @@ key 布局属于 format 1 的一部分。以后更换 hash 算法或压缩方式
 
 * `testdata/vectors/contenthash.json`、`pathx.json` 和 `tree.json` 给出输入和期望结果；生成规则见 [向量说明](../../../testdata/vectors/README.md)。这些文件是纯 ASCII：所有非 ASCII 字符都写成 `\u` 转义。
 * `tree.json` 还给出读取方必须拒绝（`decode_invalid`）或必须接受（`decode_valid_build_rejects`）的节点字节，以及读取方必须接受（`walk_valid`）或必须拒绝（`walk_invalid`）的整棵树；拒绝时给出类别 `invalid_node`（某个节点违反 3.8 第一组规则）或 `invalid_tree`（每个节点都合法，但树违反 3.6 或 3.8 第二段的规则）。
-* `mfgraph debug tree <目录> --out <输出目录>` 打印本地目录对应树的每个节点，并把每个节点的规范字节写成 `<输出目录>/<hex>.json`；对这些文件运行 `shasum -a 256`，结果必须与文件名一致。
+* `mfg debug tree <目录> --out <输出目录>` 打印本地目录对应树的每个节点，并把每个节点的规范字节写成 `<输出目录>/<hex>.json`；对这些文件运行 `shasum -a 256`，结果必须与文件名一致。

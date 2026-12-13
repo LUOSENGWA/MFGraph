@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// runCLI runs the mfgraph client against the server as principal A.
+// runCLI runs the mfg client against the server as principal A.
 func (s *server) runCLI(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()
 	cmd := exec.Command(cliBin, args...)
@@ -28,7 +28,7 @@ func (s *server) runCLI(t *testing.T, args ...string) (int, string, string) {
 	return code, out.String(), errOut.String()
 }
 
-// TestCLISmoke runs every client command of the mfgraph CLI against the
+// TestCLISmoke runs every client command of the mfg CLI against the
 // real server: project create, workspace create, upload, commit (with
 // --delete), log, ls, cat, diff and restore, and checks that a server error
 // is printed as received with exit status 1.
@@ -38,7 +38,7 @@ func TestCLISmoke(t *testing.T) {
 		t.Helper()
 		code, out, errOut := s.runCLI(t, args...)
 		if code != 0 {
-			t.Fatalf("mfgraph %s: exit %d: %s", strings.Join(args, " "), code, errOut)
+			t.Fatalf("mfg %s: exit %d: %s", strings.Join(args, " "), code, errOut)
 		}
 		return strings.TrimSpace(out)
 	}

@@ -18,13 +18,16 @@ func runCLI(args ...string) (int, string, string) {
 }
 
 func TestVersionAndHelp(t *testing.T) {
-	if code, out, _ := runCLI("version"); code != 0 || !strings.HasPrefix(out, "mfgraph ") {
+	if code, out, _ := runCLI("version"); code != 0 || !strings.HasPrefix(out, "mfg ") {
 		t.Fatalf("version: %d %q", code, out)
 	}
 	if code, out, _ := runCLI("help"); code != 0 || !strings.Contains(out, "debug") {
 		t.Fatalf("help: %d %q", code, out)
 	}
-	if code, _, errOut := runCLI("commit"); code != 2 || !strings.Contains(errOut, "usage: mfgraph commit") {
+	if code, out, _ := runCLI("help"); code != 0 || !strings.Contains(out, "Usage: mfg") || strings.Contains(out, "Usage: mfgraph") {
+		t.Fatalf("help still uses the old command name: %d %q", code, out)
+	}
+	if code, _, errOut := runCLI("commit"); code != 2 || !strings.Contains(errOut, "usage: mfg commit") {
 		t.Fatalf("commit without arguments: %d %q", code, errOut)
 	}
 	if code, _, _ := runCLI("bogus"); code != 2 {

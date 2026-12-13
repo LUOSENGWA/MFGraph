@@ -80,7 +80,7 @@ License: **Apache-2.0** (see [LICENSE](LICENSE)).
 Requires Go (version in `go.mod`), `make` and Docker (for MySQL).
 
 ```bash
-make build                      # ./bin/mfgraph-server and ./bin/mfgraph
+make build                      # ./bin/mfgraph-server and ./bin/mfg
 make dev-db-up                  # MySQL 8.0 on 127.0.0.1:3306 (throwaway credentials)
 export MFGRAPH_DB_DSN='root:mfgraph@tcp(127.0.0.1:3306)/mfgraph'
 ./bin/mfgraph-server migrate    # create the tables
@@ -88,23 +88,25 @@ mkdir -p data/objects
 MFGRAPH_STORAGE_ROOT=data/objects MFGRAPH_AUTH_TOKENS='dev-token-change-me-0000=alice' ./bin/mfgraph-server
 ```
 
+The command-line client is `./bin/mfg`; from 0.2.0 the old `mfgraph` command is gone (no alias). The server stays `mfgraph-server`.
+
 The server listens on `127.0.0.1:8094` (`make run` does the same). In another terminal:
 
 ```bash
 export MFGRAPH_TOKEN=dev-token-change-me-0000       # MFGRAPH_URL defaults to http://127.0.0.1:8094
-P=$(./bin/mfgraph project create demo)
-WS=$(./bin/mfgraph workspace create "$P")         # <workspace_id> TAB main_branch=<branch_id>
+P=$(./bin/mfg project create demo)
+WS=$(./bin/mfg workspace create "$P")         # <workspace_id> TAB main_branch=<branch_id>
 W=${WS%%$'\t'*}; B=${WS##*=}
 echo 'hello' > hello.txt && echo 'draft' > plan.md
-S1=$(./bin/mfgraph commit "$W" -m 'first' hello.txt=hello.txt docs/plan.md=plan.md)
+S1=$(./bin/mfg commit "$W" -m 'first' hello.txt=hello.txt docs/plan.md=plan.md)
 echo 'final' > plan.md
-S2=$(./bin/mfgraph commit "$W" -m 'second' docs/plan.md=plan.md)
-./bin/mfgraph log "$W"                  # two snapshots, newest first
-./bin/mfgraph ls "$S2" docs             # one directory of a snapshot
-./bin/mfgraph cat "$S1" docs/plan.md    # draft
-./bin/mfgraph diff "$S2"                # modified docs/plan.md
-S3=$(./bin/mfgraph restore "$S1" --branch "$B")   # a new snapshot with the tree of S1
-./bin/mfgraph cat "$S3" docs/plan.md    # draft again
+S2=$(./bin/mfg commit "$W" -m 'second' docs/plan.md=plan.md)
+./bin/mfg log "$W"                  # two snapshots, newest first
+./bin/mfg ls "$S2" docs             # one directory of a snapshot
+./bin/mfg cat "$S1" docs/plan.md    # draft
+./bin/mfg diff "$S2"                # modified docs/plan.md
+S3=$(./bin/mfg restore "$S1" --branch "$B")   # a new snapshot with the tree of S1
+./bin/mfg cat "$S3" docs/plan.md    # draft again
 ```
 
 The same calls are plain REST: see [API](docs/api.md) and the [contract](contracts/openapi.yaml). Configuration (Unix domain sockets, API prefix, limits) is described in [deployment](docs/deployment.md).
