@@ -74,8 +74,8 @@ func TestMySQL(t *testing.T) {
 	}
 
 	// 0. Empty database: Missing lists everything and creates nothing.
-	if got, err := migrate.Missing(ctx, target, plans); err != nil || len(got) != 9 || got[0] != "kernel/0000_bootstrap" ||
-		got[8] != "mfgraph/0009_actor_types" {
+	if got, err := migrate.Missing(ctx, target, plans); err != nil || len(got) != 16 || got[0] != "kernel/0000_bootstrap" ||
+		got[15] != "mfgraph/0014_outbox_indexes_retention" {
 		t.Fatalf("missing on an empty database: %v %v", got, err)
 	}
 	if tables := listTables(t, db, dbName); len(tables) != 0 {
@@ -90,12 +90,20 @@ func TestMySQL(t *testing.T) {
 	if got, err := migrate.Missing(ctx, target, plans); err != nil || len(got) != 0 {
 		t.Fatalf("missing after the first run: %v %v", got, err)
 	}
-	if got := append(rs[0].Applied, rs[1].Applied...); len(got) != 9 || len(rs[0].Skipped)+len(rs[1].Skipped) != 0 {
+	if got := append(rs[0].Applied, rs[1].Applied...); len(got) != 16 || len(rs[0].Skipped)+len(rs[1].Skipped) != 0 {
 		t.Fatalf("first run applied %v", got)
 	}
 	tables := listTables(t, db, dbName)
-	want := []string{"blobs", "branches", "idempotency_keys", "outbox_events", "principals", "projects", "schema_migrations",
-		"snapshot_parents", "snapshots", "upload_parts", "upload_sessions", "workspace_usage", "workspaces", "workstreams"}
+	want := []string{"blob_extents", "blobs", "branches",
+		"chunks", "derived_artifacts", "gc_state",
+		"idempotency_keys", "lock_exclusive_active", "outbox_events",
+		"outbox_sequence", "packs", "principals",
+		"project_commit_entries", "project_commits", "project_refs",
+		"project_restore_entries", "project_restore_operations", "projects",
+		"schema_migrations", "snapshot_parents", "snapshot_pins",
+		"snapshots", "upload_parts", "upload_sessions",
+		"workspace_fencing", "workspace_locks", "workspace_usage",
+		"workspaces", "workstreams"}
 	if !reflect.DeepEqual(tables, want) {
 		t.Fatalf("tables = %v\nwant %v", tables, want)
 	}
@@ -107,7 +115,7 @@ func TestMySQL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second run: %v", err)
 	}
-	if len(rs[0].Applied)+len(rs[1].Applied) != 0 || len(rs[0].Skipped)+len(rs[1].Skipped) != 9 {
+	if len(rs[0].Applied)+len(rs[1].Applied) != 0 || len(rs[0].Skipped)+len(rs[1].Skipped) != 16 {
 		t.Fatalf("second run: %+v", rs)
 	}
 
@@ -159,12 +167,12 @@ func TestMySQL(t *testing.T) {
 	}
 	checkActorTypeColumns(t, db, dbName)
 
-	// 5. A gap filled later (e.g. 0005 added after 0006/0008 were applied).
+	// 5. A gap filled later (e.g. 0000 added after higher numbers were applied).
 	withGap := copyFS(t, migrations.MySQL())
-	withGap["0005_gap_fill_test.sql"] = &fstest.MapFile{Data: []byte(
+	withGap["0000_gap_fill_test.sql"] = &fstest.MapFile{Data: []byte(
 		"CREATE TABLE IF NOT EXISTS gap_fill_test (x INT) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;\n")}
 	rs, err = migrate.RunAll(ctx, target, []migrate.Plan{{Component: migrate.ComponentMFGraph, Source: withGap}}, time.Now)
-	if err != nil || !reflect.DeepEqual(rs[0].Applied, []string{"0005_gap_fill_test"}) {
+	if err != nil || !reflect.DeepEqual(rs[0].Applied, []string{"0000_gap_fill_test"}) {
 		t.Fatalf("gap fill: %+v %v", rs, err)
 	}
 
@@ -180,7 +188,7 @@ func TestMySQL(t *testing.T) {
 func checkActorTypeColumns(t *testing.T, db *sql.DB, schema string) {
 	t.Helper()
 	rows, err := db.Query(`SELECT table_name, column_name, column_type, is_nullable FROM information_schema.columns
-		WHERE table_schema = ? AND column_name IN ('author_type', 'on_behalf_of_type', 'actor_type', 'owner_type')`, schema)
+		WHERE table_schema = ? AND table_name IN ('snapshots','idempotency_keys','workspaces') AND column_name IN ('author_type', 'on_behalf_of_type', 'actor_type', 'owner_type')`, schema)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -417,7 +425,21 @@ func checkByteExactColumns(t *testing.T, db *sql.DB, schema string) {
 		"workstreams.default_branch_name": "varbinary(255)", "workspaces.scope_path": "varbinary(4096)",
 		"snapshots.scope_path": "varbinary(4096)", "upload_sessions.path": "varbinary(4096)",
 		"workspaces.storage_prefix": "varbinary(942)", "blobs.storage_key": "varbinary(1024)",
-		"idempotency_keys.idempotency_key": "varbinary(128)",
+		"idempotency_keys.idempotency_key":            "varbinary(128)",
+		"workspace_locks.path_prefix":                 "varbinary(4096)",
+		"workspace_locks.holder_instance_id":          "varbinary(64)",
+		"derived_artifacts.storage_key":               "varbinary(1024)",
+		"blob_extents.storage_key":                    "varbinary(1024)",
+		"packs.storage_key":                           "varbinary(1024)",
+		"project_commit_entries.ref_name":             "varbinary(512)",
+		"project_refs.ref_name":                       "varbinary(512)",
+		"blob_extents.object_version":                 "varbinary(1024)",
+		"upload_parts.object_version":                 "varbinary(1024)",
+		"upload_sessions.hash_state":                  "varbinary(256)",
+		"workspace_locks.owner_ref":                   "varbinary(255)",
+		"project_commits.author_ref":                  "varbinary(255)",
+		"snapshot_pins.owner_ref":                     "varbinary(255)",
+		"project_restore_operations.requested_by_ref": "varbinary(255)",
 		// Actor references.
 		"projects.owner_ref":   "varbinary(255)",
 		"workspaces.owner_ref": "varbinary(255)", "workstreams.owner_ref": "varbinary(255)",

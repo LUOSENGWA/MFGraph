@@ -13,28 +13,42 @@ import (
 	"github.com/LUOSENGWA/MFGraph/migrations"
 )
 
-// The schema frozen for the first core slice. Tables of later slices (locks,
-// packs, chunks, snapshot_entries, project commits, ...) must not appear yet.
+// The complete migration inventory, including the two formerly reserved numbers.
 var wantTables = map[string][]string{
 	"kernel": {"principals", "projects"},
-	"mysql": {"blobs", "branches", "idempotency_keys", "outbox_events", "snapshot_parents", "snapshots",
-		"upload_parts", "upload_sessions", "workspace_usage", "workspaces", "workstreams"},
+	"mysql": {"blob_extents", "blobs", "branches",
+		"chunks", "derived_artifacts", "gc_state",
+		"idempotency_keys", "lock_exclusive_active", "outbox_events",
+		"outbox_sequence", "packs", "project_commit_entries",
+		"project_commits", "project_refs", "project_restore_entries",
+		"project_restore_operations", "snapshot_parents", "snapshot_pins",
+		"snapshots", "upload_parts", "upload_sessions",
+		"workspace_fencing", "workspace_locks", "workspace_usage",
+		"workspaces", "workstreams"},
 }
 
 var wantVersions = map[string][]string{
 	"kernel": {"0000_bootstrap", "0001_project_owner"},
-	"mysql": {"0001_workspaces", "0002_workstreams_branches", "0003_snapshots", "0004_blobs",
-		"0006_uploads", "0008_usage_outbox_idempotency", "0009_actor_types"},
+	"mysql": {"0001_workspaces", "0002_workstreams_branches", "0003_snapshots",
+		"0004_blobs", "0005_locks", "0006_uploads",
+		"0007_derived_artifacts", "0008_usage_outbox_idempotency", "0009_actor_types",
+		"0010_content_extents_packs", "0011_project_commits_restore_pins", "0012_workspace_fencing",
+		"0013_gc_state", "0014_outbox_indexes_retention"},
 }
 
 // actorTypeColumns hold the type a host platform gives an actor, next to
 // the actor reference of the same name: VARCHAR(16), nullable (standalone
 // deployments have no types).
 var actorTypeColumns = map[string]string{
-	"snapshots.author_type":       "author_ref",
-	"snapshots.on_behalf_of_type": "on_behalf_of_ref",
-	"idempotency_keys.actor_type": "actor_ref",
-	"workspaces.owner_type":       "owner_ref",
+	"workspace_locks.owner_type":                   "owner_ref",
+	"project_commits.author_type":                  "author_ref",
+	"snapshot_pins.owner_type":                     "owner_ref",
+	"project_restore_operations.requested_by_type": "requested_by_ref",
+	"upload_sessions.created_by_type":              "created_by_ref",
+	"snapshots.author_type":                        "author_ref",
+	"snapshots.on_behalf_of_type":                  "on_behalf_of_ref",
+	"idempotency_keys.actor_type":                  "actor_ref",
+	"workspaces.owner_type":                        "owner_ref",
 }
 
 // byteColumns hold names, paths, refs and keys that are compared byte for
@@ -44,16 +58,26 @@ var actorTypeColumns = map[string]string{
 // has at most 255 bytes, a path 4096, a ref "workstreams/<id>/<name>" 294
 // (512 leaves room), a storage prefix 942.
 var byteColumns = map[string]string{
-	"branches.branch_name":             "VARBINARY(255)",
-	"branches.ref_name":                "VARBINARY(512)",
-	"snapshots.ref_name":               "VARBINARY(512)",
-	"workstreams.default_branch_name":  "VARBINARY(255)",
-	"workspaces.scope_path":            "VARBINARY(4096)",
-	"snapshots.scope_path":             "VARBINARY(4096)",
-	"upload_sessions.path":             "VARBINARY(4096)",
-	"workspaces.storage_prefix":        "VARBINARY(942)",
-	"blobs.storage_key":                "VARBINARY(1024)",
-	"idempotency_keys.idempotency_key": "VARBINARY(128)",
+	"workspace_locks.path_prefix":        "VARBINARY(4096)",
+	"workspace_locks.holder_instance_id": "VARBINARY(64)",
+	"derived_artifacts.storage_key":      "VARBINARY(1024)",
+	"blob_extents.storage_key":           "VARBINARY(1024)",
+	"packs.storage_key":                  "VARBINARY(1024)",
+	"project_commit_entries.ref_name":    "VARBINARY(512)",
+	"project_refs.ref_name":              "VARBINARY(512)",
+	"blob_extents.object_version":        "VARBINARY(1024)",
+	"upload_parts.object_version":        "VARBINARY(1024)",
+	"upload_sessions.hash_state":         "VARBINARY(256)",
+	"branches.branch_name":               "VARBINARY(255)",
+	"branches.ref_name":                  "VARBINARY(512)",
+	"snapshots.ref_name":                 "VARBINARY(512)",
+	"workstreams.default_branch_name":    "VARBINARY(255)",
+	"workspaces.scope_path":              "VARBINARY(4096)",
+	"snapshots.scope_path":               "VARBINARY(4096)",
+	"upload_sessions.path":               "VARBINARY(4096)",
+	"workspaces.storage_prefix":          "VARBINARY(942)",
+	"blobs.storage_key":                  "VARBINARY(1024)",
+	"idempotency_keys.idempotency_key":   "VARBINARY(128)",
 }
 
 // actorColumns record who did something. They are actor references
@@ -63,15 +87,19 @@ var byteColumns = map[string]string{
 // NULL for a ULID the host platform may provide later; the idempotency
 // record needs none. The value is the required nullability.
 var actorColumns = map[string]string{
-	"projects.owner_ref":             "NULL",
-	"workspaces.owner_ref":           "NOT NULL",
-	"workstreams.owner_ref":          "NOT NULL",
-	"workstreams.created_by_ref":     "NOT NULL",
-	"branches.created_by_ref":        "NOT NULL",
-	"snapshots.author_ref":           "NOT NULL",
-	"snapshots.on_behalf_of_ref":     "NULL",
-	"upload_sessions.created_by_ref": "NOT NULL",
-	"idempotency_keys.actor_ref":     "NOT NULL",
+	"workspace_locks.owner_ref":                   "NOT NULL",
+	"project_commits.author_ref":                  "NOT NULL",
+	"snapshot_pins.owner_ref":                     "NOT NULL",
+	"project_restore_operations.requested_by_ref": "NOT NULL",
+	"projects.owner_ref":                          "NULL",
+	"workspaces.owner_ref":                        "NOT NULL",
+	"workstreams.owner_ref":                       "NOT NULL",
+	"workstreams.created_by_ref":                  "NOT NULL",
+	"branches.created_by_ref":                     "NOT NULL",
+	"snapshots.author_ref":                        "NOT NULL",
+	"snapshots.on_behalf_of_ref":                  "NULL",
+	"upload_sessions.created_by_ref":              "NOT NULL",
+	"idempotency_keys.actor_ref":                  "NOT NULL",
 }
 
 // externalRefColumns hold IDs that a host platform generates in a format
@@ -322,7 +350,7 @@ func checkColumns(t *testing.T, version, table, body string, seenByteColumns map
 				t.Errorf("%s: %s is an external reference: VARBINARY(255) %s, is %s%s", version, col, want, typ, rest)
 			}
 		} else if (strings.HasSuffix(name, "_id") || strings.HasSuffix(name, "_uid")) && name != "storage_backend_id" &&
-			name != "backend_upload_id" && typ != "CHAR(26)" {
+			name != "holder_instance_id" && name != "backend_upload_id" && typ != "CHAR(26)" {
 			t.Errorf("%s: %s.%s must be a ULID CHAR(26) (or an external reference listed in externalRefColumns), is %s",
 				version, table, name, typ)
 		}
