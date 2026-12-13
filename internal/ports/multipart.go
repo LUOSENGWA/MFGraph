@@ -11,9 +11,10 @@ var ErrUnsupportedMultipart = errors.New("native multipart is unsupported")
 
 // Part is a backend part of one upload, identified by its opaque ETag.
 type Part struct {
-	Number int
-	Size   int64
-	ETag   string
+	Number            int
+	Size              int64
+	ETag              string
+	Version, Checksum string
 }
 
 // MultipartStore is implemented by object stores with native multipart
