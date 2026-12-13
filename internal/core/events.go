@@ -127,6 +127,28 @@ var eventData = map[string]any{
 	ports.EventSnapshotRestored: restoreData{},
 	ports.EventBranchUpdated:    branchUpdatedData{},
 	ports.EventSnapshotCreated:  nil,
+	ports.EventLockAcquired:     nil,
+	ports.EventLockReleased:     nil,
+	ports.EventLockExpired:      nil,
+}
+
+// Lock payloads are separate from the lease returned to a holder.
+// The event stream must never expose paths, audit text or write credentials.
+type lockReleasedData struct {
+	LockID      string `json:"lock_id"`
+	WorkspaceID string `json:"workspace_id"`
+	Mode        string `json:"mode"`
+}
+
+type lockAcquiredData struct {
+	lockReleasedData
+	ExpiresAtUs int64 `json:"expires_at_us"`
+}
+
+type lockExpiredData struct {
+	LockID      string `json:"lock_id"`
+	WorkspaceID string `json:"workspace_id"`
+	ExpiredAtUs int64  `json:"expired_at_us"`
 }
 
 // eventID derives the ID of an event from its content:

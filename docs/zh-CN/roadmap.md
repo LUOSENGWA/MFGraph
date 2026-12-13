@@ -16,7 +16,7 @@
 - **M1.0a 模块化** — **已完成**：同一个二进制作为宿主平台的模块进程运行（[模块模式](../module-mode.md)，英文）：Unix domain socket、身份头与项目包含性检查、按顺序把[事件](../events.md)转发到宿主的 outbox 表、身份类型、上传路径 `/objects/`、可复现的 bundle。模块模式的验收测试和独立模式的一起在 MySQL 8.0 和 seekdb 上通过；CI 会用 bundle 跑一遍验收脚本。
 - **M1.0b**：chunk/pack（不压缩）、断点续传与分片上传（放在 `/uploads/` 下）、预签名与 S3、锁/fencing（以及模块的 `lock` 能力）、显式快照和 `mfgraph.snapshot_created`、GC、配额、project commit、MCP、独立部署的 outbox 发布器。
 - **M1.1**：硬化——角色、按名字创建分支、完整 CLI。
-- 门：1 GiB 上传服务端不缓冲；kill -9 后无半成品 snapshot；两并发 commit 只有一个 CAS 成功；锁 fencing；GC 不删已提交快照；POSIX + S3 contract test 全绿。
+- 门：10 GiB 断点续传，服务端不缓存整文件，保留 1 GiB 回归。上传到一半后重启并续传，校验整文件 SHA-256，完成阶段不回读整对象，目标小于 30 秒；kill -9 后无半成品 snapshot；两并发 commit 只有一个 CAS 成功；锁 fencing；GC 不删已提交快照；POSIX + S3 contract test 全绿。
 
 ### M1.0a：能做什么
 

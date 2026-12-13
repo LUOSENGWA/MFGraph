@@ -830,7 +830,11 @@ func TestModuleModeEvents(t *testing.T) {
 	}
 	sort.Strings(kinds)
 	if strings.Join(kinds, ",") != "mfgraph.branch_created,mfgraph.branch_updated,mfgraph.commit_created,mfgraph.snapshot_restored,"+
-		"mfgraph.workspace_created" || len(registered) != 6 || !slices.Contains(registered, "mfgraph.snapshot_created") {
+		"mfgraph.workspace_created" || !slices.Equal(registered, []string{
+		"mfgraph.workspace_created", "mfgraph.branch_created", "mfgraph.commit_created",
+		"mfgraph.snapshot_restored", "mfgraph.branch_updated", "mfgraph.snapshot_created",
+		"mfgraph.lock_acquired", "mfgraph.lock_released", "mfgraph.lock_expired",
+	}) {
 		t.Fatalf("emitted %v, registered %v", kinds, registered)
 	}
 
