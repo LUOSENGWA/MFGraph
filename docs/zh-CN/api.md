@@ -52,22 +52,18 @@ GET    /api/v1/projects/{project_id}/timeline
 ## Workstream / branch
 
 ```text
-POST   /api/v1/workspaces/{id}/workstreams
-GET    /api/v1/workspaces/{id}/workstreams
-GET    /api/v1/workstreams/{id}
-POST   /api/v1/workstreams/{id}/branches
-POST   /api/v1/workstreams/{id}/archive
-GET    /api/v1/workspaces/{id}/branches
-GET    /api/v1/workspaces/{id}/branches/{branch_id}
+POST   /api/v1/workspaces/{workspace_id}/workstreams
+GET    /api/v1/workspaces/{workspace_id}/workstreams
+POST   /api/v1/workstreams/{workstream_id}/archive
+POST   /api/v1/workspaces/{workspace_id}/branches
+GET    /api/v1/workspaces/{workspace_id}/branches
+DELETE /api/v1/workspaces/{workspace_id}/branches/{branch_id}
 ```
 
-`workstream` 只是版本车道——**MFGraph 不提供 `assign`/`dispatch`**（任务指派与任务状态归外部任务/工作流系统）。分支用不可变 `branch_id` 寻址，按 ref 查询用 `?ref=`：
-
-```text
-main
-workstreams/<workstream_id>/main
-workstreams/<workstream_id>/release-x
-```
+同一工作流内按 Unicode 大小写折叠检查分支名。创建时可提供 `from_snapshot_id`，
+省略时沿用当前工作区 main。归档保留所有 head，禁止写入。main 不允许单独删除。
+创建快照时可提交 `root_manifest.files` 数组，每项含 `path` 和 `hash`。
+也可传入 `branch_id` 记录 checkpoint。只有 `move_branch=true` 且代数匹配才移动分支。
 
 ## Snapshot / diff / restore
 
@@ -125,11 +121,17 @@ DELETE /api/v1/uploads/{upload_id}
 ## 锁
 
 ```text
+GET    /api/v1/workspaces/{id}/locks
 POST   /api/v1/workspaces/{id}/locks
+POST   /api/v1/locks/{lock_id}/takeover
 POST   /api/v1/locks/{lock_id}/renew
 DELETE /api/v1/locks/{lock_id}
 POST   /api/v1/locks/{lock_id}/break-glass
 ```
+
+租约在整个工作区跨分支生效，默认 30 分钟。写入重叠路径时携带
+`X-MFGraph-Lock-Id` 和 `X-MFGraph-Fencing-Token`。接管和强制释放需要 admin
+及操作理由。列表和事件均不返回凭据。
 
 ## Merge（可选模块）
 

@@ -52,22 +52,20 @@ GET    /api/v1/projects/{project_id}/timeline
 ## Workstream / branch
 
 ```text
-POST   /api/v1/workspaces/{id}/workstreams
-GET    /api/v1/workspaces/{id}/workstreams
-GET    /api/v1/workstreams/{id}
-POST   /api/v1/workstreams/{id}/branches
-POST   /api/v1/workstreams/{id}/archive
-GET    /api/v1/workspaces/{id}/branches
-GET    /api/v1/workspaces/{id}/branches/{branch_id}
+POST   /api/v1/workspaces/{workspace_id}/workstreams
+GET    /api/v1/workspaces/{workspace_id}/workstreams
+POST   /api/v1/workstreams/{workstream_id}/archive
+POST   /api/v1/workspaces/{workspace_id}/branches
+GET    /api/v1/workspaces/{workspace_id}/branches
+DELETE /api/v1/workspaces/{workspace_id}/branches/{branch_id}
 ```
 
-`workstream` is a version lane only — **MFGraph does not expose `assign` / `dispatch`** (task assignment and task status belong to the external task/workflow system). Branches are addressed by immutable `branch_id`; fetch by ref with `?ref=`:
-
-```text
-main
-workstreams/<workstream_id>/main
-workstreams/<workstream_id>/release-x
-```
+Branch names are unique after Unicode case folding within a workstream.
+Branches start at `from_snapshot_id` or the current workspace main. Archival
+retains every head and blocks writes. Main cannot be deleted individually.
+Create an explicit snapshot with a `root_manifest.files` array of `path` and
+`hash` entries or checkpoint a `branch_id`. Moving a branch requires both
+`move_branch=true` and a matching `expected_generation`.
 
 ## Snapshot / diff / restore
 
@@ -137,11 +135,17 @@ their own projects. Grant admin explicitly.
 ## Lock
 
 ```text
+GET    /api/v1/workspaces/{id}/locks
 POST   /api/v1/workspaces/{id}/locks
+POST   /api/v1/locks/{lock_id}/takeover
 POST   /api/v1/locks/{lock_id}/renew
 DELETE /api/v1/locks/{lock_id}
 POST   /api/v1/locks/{lock_id}/break-glass
 ```
+
+Leases span branches and default to 30 minutes. Supply `X-MFGraph-Lock-Id`
+and `X-MFGraph-Fencing-Token` on overlapping writes. Takeover and forced
+release require admin and an audit reason. Listings and events omit credentials.
 
 ## Merge (optional module)
 
