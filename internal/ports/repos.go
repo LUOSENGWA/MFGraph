@@ -264,6 +264,7 @@ type Store interface {
 	BranchRepo
 	UsageRepo
 	UploadRepo
+	LeaseRepo
 	SnapshotRepo
 	BlobRepo
 	ExtentRepo
