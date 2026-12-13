@@ -100,7 +100,7 @@ const (
 	DefaultAPIPrefix       = "/api/v1"
 	DefaultModuleAPIPrefix = "/internal/v1/mfgraph"
 	DefaultTenantID        = "00000000000000000000000000"
-	DefaultMaxUpload       = 1 << 30
+	DefaultMaxUpload       = 10 << 30
 	// MaxUploadLimit is the largest value of MFGRAPH_MAX_UPLOAD_BYTES: 5 TiB,
 	// the largest object of Amazon S3 and far below the 2^53-1 bytes a file
 	// size of the content format can hold.
@@ -180,7 +180,7 @@ type Config struct {
 	// standalone mode default 00000000000000000000000000; module mode
 	// requires a fixed tenant ULID other than that one.
 	TenantID string
-	// MaxUploadBytes bounds one upload (default 1 GiB; 1 byte to 5 TiB).
+	// MaxUploadBytes bounds one upload (default 10 GiB, 1 byte to 5 TiB).
 	MaxUploadBytes            int64
 	SmallFileBytes, PackBytes int64
 	// MaxJSONBodyBytes bounds the body of every request but an upload

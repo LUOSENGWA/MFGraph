@@ -294,7 +294,17 @@ func runMigrations(ctx context.Context, cfg config.Config, db *sql.DB, logger *s
 	for i, r := range results {
 		logger.Info("migrations", "component", migrationPlans(cfg)[i].Component, "applied", r.Applied, "skipped", len(r.Skipped))
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	// Finish the restartable ledger backfill before quota enforcement starts.
+	store := mysql.New(db)
+	for {
+		n, err := store.BackfillBlobUsage(ctx, time.Now().UnixMicro(), 128)
+		if err != nil || n == 0 {
+			return err
+		}
+	}
 }
 
 func migrateOnly(ctx context.Context, cfg config.Config, logger *slog.Logger) error {

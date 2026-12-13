@@ -1333,3 +1333,26 @@ func TestModuleGrantBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestModuleQuotaIsolation(t *testing.T) {
+	m := newModuleEnv(t)
+	m.migrate()
+	s := m.start(nil)
+	c := defaultClaims(projP)
+	a, _ := s.workspace(c)
+	b, _ := s.workspace(c)
+	for _, tc := range []struct {
+		ws, limit, content string
+		status             int
+	}{
+		{a, "0", "abc", 413}, {a, "3", "abc", 201}, {a, "3", "abc", 200}, {a, "3", "d", 413},
+		{b, "1", "d", 201}, {b, "1", "x", 413}, {b, "-1", "x", 401},
+	} {
+		r := s.do(c, "PUT", modBase+"/objects/"+tc.ws, strings.NewReader(tc.content), map[string]string{"Content-Type": "application/octet-stream", modPrefix + "MFGraph-Quota-Bytes": tc.limit})
+		s.expect(r, "quota", tc.status, nil)
+		if tc.status == 413 && r.code() != "quota_exceeded" {
+			t.Fatal(r.code())
+		}
+	}
+	s.upload(c, b, "unlimited")
+}

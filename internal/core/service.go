@@ -21,7 +21,7 @@ import (
 // Defaults of Config.
 const (
 	DefaultStorageBackendID = "default"
-	DefaultMaxUploadBytes   = 1 << 30
+	DefaultMaxUploadBytes   = 10 << 30
 	DefaultMaxCommitChanges = 10_000
 	DefaultIdempotencyTTL   = 24 * time.Hour
 	DefaultIdempotencyLease = 60 * time.Second

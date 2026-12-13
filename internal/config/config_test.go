@@ -19,7 +19,7 @@ func TestDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.HTTPAddr != "127.0.0.1:8094" || c.APIPrefix != "/api/v1" || c.DBDSN != "" || c.MigrateOnStart || !c.KernelMigrations ||
-		c.StorageRoot != "" || c.TenantID != "00000000000000000000000000" || c.MaxUploadBytes != 1<<30 || c.MaxCommitChanges != 10000 ||
+		c.StorageRoot != "" || c.TenantID != "00000000000000000000000000" || c.MaxUploadBytes != 10<<30 || c.MaxCommitChanges != 10000 ||
 		len(c.AuthTokens) != 0 || c.LogLevel != slog.LevelInfo || c.LogFormat != "json" || c.LogPseudonymKey != "" ||
 		c.ShutdownTimeout != 8*time.Second {
 		t.Fatalf("defaults: %+v", c)
