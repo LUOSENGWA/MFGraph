@@ -28,4 +28,5 @@ secrets/
 *.log
 
 # Generated
+__pycache__/
 /derived/

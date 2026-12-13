@@ -12,7 +12,7 @@ generic (see [Module mode](../../docs/module-mode.md)), and
 | `module.env` | The static settings, `etc/module.env` in the bundle. |
 | `acceptance-m1.0a.sh` | The acceptance script of M1.0a, `scripts/acceptance-m1.0a.sh` in the bundle. |
 | `acceptance-m1.0a-diff.md` | The difference table, filled in beforehand by MFGraph, `scripts/acceptance-m1.0a-diff.md` in the bundle. |
-| `VERSION` | The module version: `0.1.0` is M1.0a; every milestone raises the minor version, `1.0.0` is the first stable version. |
+| `VERSION` | The module version: `0.2.0-dev` marks development after M1.0a (`0.1.0`); every milestone raises the minor version, `1.0.0` is the first stable version. |
 | `check_host_names.py` | CI check: the host's name and header prefix appear nowhere else, in any of the spellings its documentation lists (also concatenated, split across lines, in UTF-16); a line with `host-name-check: allow` is exempt. |
 | `test_check_host_names.py` | Tests of the check (CI and `make host-names-check` run them). |
 
@@ -46,7 +46,7 @@ bin/mfgraph-server                 CGO_ENABLED=0, -trimpath, version 0.1.0
 manifest.json
 BUILDINFO                          version, commit and Go version of the build
 etc/module.env
-migrations/0001_workspaces.sql ... 0009_actor_types.sql   for audit only
+migrations/0001_workspaces.sql ... 0014_outbox_indexes_retention.sql   for audit only
 scripts/acceptance-m1.0a.sh
 scripts/acceptance-m1.0a-diff.md
 docs/events.md                     the event vocabulary (drift check)
