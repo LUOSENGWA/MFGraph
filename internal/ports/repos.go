@@ -266,5 +266,6 @@ type Store interface {
 	SnapshotRepo
 	BlobRepo
 	ExtentRepo
+	PackRepo
 	IdempotencyRepo
 }

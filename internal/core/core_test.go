@@ -758,7 +758,7 @@ func TestConcurrentCommitsOneWins(t *testing.T) {
 }
 
 func TestDownloadOfLostContent(t *testing.T) {
-	e := newEnv(t, core.Config{})
+	e := newEnv(t, core.Config{SmallFileBytes: -1})
 	sd := e.seed(alice)
 	f, err := e.svc.GetFile(ctx, alice, sd.first.SnapshotID, "a.txt")
 	e.must(err)
@@ -770,7 +770,7 @@ func TestDownloadOfLostContent(t *testing.T) {
 // TestDownloadOfDamagedContent: a stored object whose size is not the
 // file's is refused before anything is sent, and logged.
 func TestDownloadOfDamagedContent(t *testing.T) {
-	e := newEnv(t, core.Config{})
+	e := newEnv(t, core.Config{SmallFileBytes: -1})
 	sd := e.seed(alice)
 	f, err := e.svc.GetFile(ctx, alice, sd.first.SnapshotID, "docs/b.txt")
 	e.must(err)
@@ -962,4 +962,25 @@ func TestRestoreAndCommitRace(t *testing.T) {
 		t.Fatalf("the restore won %d rounds, but the commit wins every odd round", restores)
 	}
 	t.Logf("the restore won %d of the 15 racing rounds", restores)
+}
+
+func TestPackedContentLoss(t *testing.T) {
+	e := newEnv(t, core.Config{})
+	sd := e.seed(alice)
+	f, err := e.svc.GetFile(ctx, alice, sd.first.SnapshotID, "a.txt")
+	e.must(err)
+	es, err := e.store.Extents(ctx, nil, sd.ws.Workspace.ID, f.Entry.Hash)
+	e.must(err)
+	if len(es) != 1 || !strings.HasPrefix(es[0].Key, "packs/") {
+		t.Fatal(es)
+	}
+	key := storagekey.Join(sd.ws.Workspace.StoragePrefix, es[0].Key)
+	info, err := e.objs.Stat(ctx, key)
+	e.must(err)
+	e.objs.Corrupt(key, make([]byte, info.Size))
+	_, err = f.Open(ctx, 0, 1)
+	wantCode(t, "corrupt packed slice", err, core.CodeBlobMissing)
+	e.must(e.objs.Delete(ctx, key))
+	_, err = f.Open(ctx, 0, -1)
+	wantCode(t, "missing pack", err, core.CodeBlobMissing)
 }

@@ -37,3 +37,16 @@ func (s *Store) Extents(_ context.Context, tx ports.Tx, ws string, h contenthash
 	defer release()
 	return slices.Clone(st.extents[blobKey{ws, h}]), nil
 }
+
+func (s *Store) RecordPack(_ context.Context, tx ports.Tx, ws string, w ports.PackWrite, _ int64) error {
+	st, err := s.write(tx)
+	if err != nil {
+		return err
+	}
+	k := blobKey{ws, w.Pack.Hash}
+	if _, ok := st.packs[k]; !ok {
+		w.Chunks = slices.Clone(w.Chunks)
+		st.packs[k] = w
+	}
+	return nil
+}

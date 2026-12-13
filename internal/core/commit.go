@@ -205,8 +205,16 @@ func (s *Service) Commit(ctx context.Context, p ports.Principal, workspaceID str
 		if err := s.putNodes(ctx, ws.ID, res.Nodes); err != nil {
 			return CommitResult{}, err
 		}
+		packs, err := layout.SmallPacks(ctx, s.d.Objects, s.d.IDs.NewID, ws.StoragePrefix, s.cfg.SmallFileBytes, s.cfg.PackBytes, blobs)
+		if err != nil {
+			if layout.Missing(err) {
+				return CommitResult{}, blobMissing(ReasonMissingInStorage, "invalid staged content", nil)
+			}
+			return CommitResult{}, mapErr(err, "pack")
+		}
 		return s.record(ctx, p, ws, branch, head, record{
-			root: res.Root, delta: res.Delta, trigger: ports.TriggerManual, message: req.Message,
+			packs: packs,
+			root:  res.Root, delta: res.Delta, trigger: ports.TriggerManual, message: req.Message,
 			live: hashes, event: ports.EventCommitCreated,
 		}, complete)
 	})
@@ -290,6 +298,7 @@ type record struct {
 	message      string
 	restoredFrom string
 	live         []contenthash.Hash
+	packs        []ports.PackWrite
 	event        string
 }
 
@@ -362,6 +371,17 @@ func (s *Service) record(ctx context.Context, p ports.Principal, ws ports.Worksp
 		}
 		if err := s.d.Store.InsertSnapshot(ctx, tx, snap); err != nil {
 			return err
+		}
+		for _, w := range r.packs {
+			if err := s.d.Store.RecordPack(ctx, tx, ws.ID, w, now); err != nil {
+				return err
+			}
+			for _, c := range w.Chunks {
+				e := ports.Extent{Key: w.Pack.Key, Offset: c.Offset, Length: c.Length, ChunkHash: c.Hash}
+				if _, err := s.d.Store.SetExtents(ctx, tx, ws.ID, c.Hash, ports.LayoutPack, []ports.Extent{e}, now); err != nil {
+					return err
+				}
+			}
 		}
 		if len(r.live) > 0 {
 			if err := s.d.Store.MarkBlobsLive(ctx, tx, ws.ID, r.live); err != nil {
