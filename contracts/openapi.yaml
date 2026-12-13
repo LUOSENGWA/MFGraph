@@ -326,6 +326,43 @@ paths:
         default:
           $ref: '#/components/responses/Error'
   /api/v1/workspaces/{workspace_id}/branches:
+    post:
+      operationId: createBranch
+      summary: Create a branch from a workspace snapshot
+      description: |
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/WorkspaceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewBranch'
+      responses:
+        '201':
+          description: Create a branch from a workspace snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branch'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        default:
+          $ref: '#/components/responses/Error'
     get:
       tags: [workspaces]
       operationId: listBranches
@@ -1439,6 +1476,172 @@ paths:
           $ref: '#/components/responses/Gone'
         default:
           $ref: '#/components/responses/Error'
+  /api/v1/workspaces/{workspace_id}/branches/{branch_id}:
+    delete:
+      operationId: deleteBranch
+      summary: Archive a non-main branch
+      description: |
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/BranchId'
+      responses:
+        '204':
+          description: Archive a non-main branch
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/workspaces/{workspace_id}/workstreams:
+    post:
+      operationId: createWorkstream
+      summary: Create a workstream and its default branch
+      description: |
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/WorkspaceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewWorkstream'
+      responses:
+        '201':
+          description: Create a workstream and its default branch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkstreamCreated'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        default:
+          $ref: '#/components/responses/Error'
+    get:
+      operationId: listWorkstreams
+      summary: List workspace workstreams
+      description: |
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: List workspace workstreams
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkstreamList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/workstreams/{workstream_id}/archive:
+    post:
+      operationId: archiveWorkstream
+      summary: Archive a workstream and all its branches
+      description: |
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/WorkstreamId'
+      responses:
+        '204':
+          description: Archive a workstream and all its branches
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/workspaces/{workspace_id}/snapshots:
+    post:
+      operationId: createSnapshot
+      summary: Import a verified root manifest or checkpoint a branch
+      description: |
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/LeaseIdHeader'
+        - $ref: '#/components/parameters/FenceHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExplicitSnapshot'
+      responses:
+        '201':
+          description: Import a verified root manifest or checkpoint a branch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Snapshot'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        default:
+          $ref: '#/components/responses/Error'
 components:
   securitySchemes:
     bearerAuth:
@@ -1482,6 +1685,18 @@ components:
         format: int64
     LockId:
       name: lock_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ULID'
+    BranchId:
+      name: branch_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ULID'
+    WorkstreamId:
+      name: workstream_id
       in: path
       required: true
       schema:
@@ -1917,6 +2132,105 @@ components:
           format: int64
         holder_instance_id:
           type: string
+    NewBranch:
+      type: object
+      required: [branch_name]
+      properties:
+        branch_name:
+          type: string
+        from_snapshot_id:
+          $ref: '#/components/schemas/ULID'
+        workstream_id:
+          $ref: '#/components/schemas/ULID'
+    NewWorkstream:
+      type: object
+      required: [display_name]
+      properties:
+        display_name:
+          type: string
+        scope_node_id:
+          $ref: '#/components/schemas/ULID'
+    Workstream:
+      type: object
+      required: [workstream_id, workspace_id, display_name, status, default_ref_name, created_at, updated_at]
+      properties:
+        workstream_id:
+          $ref: '#/components/schemas/ULID'
+        workspace_id:
+          $ref: '#/components/schemas/ULID'
+        display_name:
+          type: string
+        scope_node_id:
+          $ref: '#/components/schemas/ULID'
+        status:
+          type: string
+        default_ref_name:
+          type: string
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+    WorkstreamList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Workstream'
+        next_cursor:
+          type: string
+    WorkstreamCreated:
+      type: object
+      required: [workstream, branch]
+      properties:
+        workstream:
+          $ref: '#/components/schemas/Workstream'
+        branch:
+          $ref: '#/components/schemas/Branch'
+    ManifestFile:
+      type: object
+      required: [path, hash]
+      properties:
+        path:
+          $ref: '#/components/schemas/FilePath'
+        hash:
+          $ref: '#/components/schemas/Hash'
+        mode:
+          type: integer
+        size_bytes:
+          type: integer
+          format: int64
+    RootManifest:
+      type: object
+      required: [files]
+      properties:
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/ManifestFile'
+        root_tree_hash:
+          $ref: '#/components/schemas/Hash'
+    ExplicitSnapshot:
+      type: object
+      properties:
+        branch_id:
+          $ref: '#/components/schemas/ULID'
+        parent_ids:
+          type: array
+          items:
+            $ref: '#/components/schemas/ULID'
+        message:
+          type: string
+        trigger_kind:
+          type: string
+        root_manifest:
+          $ref: '#/components/schemas/RootManifest'
+        move_branch:
+          type: boolean
+        expected_generation:
+          type: integer
+          format: int64
     ULID:
       type: string
       description: ULID, 26 uppercase Crockford base32 characters.
@@ -2144,6 +2458,8 @@ components:
           $ref: '#/components/schemas/ULID'
         workspace_id:
           $ref: '#/components/schemas/ULID'
+        workstream_id:
+          $ref: '#/components/schemas/ULID'
         branch_name:
           type: string
         ref_name:
@@ -2338,7 +2654,7 @@ components:
           type: string
         trigger_kind:
           type: string
-          description: '`manual` (commit) or `restore`; more values may be added.'
+          description: 'One of manual, checkpoint, pre_restore or restore.'
         root_tree_hash:
           $ref: '#/components/schemas/Hash'
         tree_format_version:

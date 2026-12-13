@@ -38,7 +38,7 @@ var uploadPatterns = map[string]bool{
 //     otherwise as soon as more than limit bytes have arrived
 //     (http.MaxBytesReader), so it is never read beyond the limit; the
 //     connection is closed after the response instead of being drained;
-//   - a POST (every POST takes a JSON body) must declare Content-Type
+//   - a POST with a JSON body must declare Content-Type
 //     application/json, with no parameter but charset=utf-8; anything else
 //     gives 415 with code invalid_request and details.reason
 //     unsupported_content_type;
@@ -59,7 +59,7 @@ func requestBody(limit int64) func(http.Handler) http.Handler {
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if uploadPatterns[r.Pattern] {
+			if uploadPatterns[r.Pattern] || r.ContentLength == 0 && r.Pattern == "POST "+apiBase+"/workstreams/{workstream_id}/archive" {
 				next.ServeHTTP(w, r)
 				return
 			}
