@@ -2,6 +2,22 @@
 
 [English](storage.md) | [简体中文](zh-CN/storage.md)
 
+## Selecting a backend
+
+Use `MFGRAPH_BLOB_BACKEND=posix` (default) or `s3`. To configure an S3
+bucket, supply `MFGRAPH_S3_ENDPOINT`, `MFGRAPH_S3_BUCKET`, `AWS_REGION`,
+`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and optionally `AWS_SESSION_TOKEN`
+through the service environment. Keep credentials and signed links private.
+Keep both the original POSIX root and the same endpoint and bucket available
+during a switch. Existing workspaces retain their binding. An unavailable
+binding yields HTTP 503. Changing the default affects new workspaces.
+
+The adapter probes multipart and version support. Keep recorded versions
+available while referenced. Download links for whole files last at most
+15 minutes. POSIX, packs and multi-part layouts use authenticated file reads.
+Run `make test-s3` with a disposable service from `deploy/compose.storage-test.yml`
+and the development MySQL instance. The suite creates and removes test buckets.
+
 ## Content layouts in 0.2.0
 
 A snapshot always identifies a file by the SHA-256 of its original bytes.

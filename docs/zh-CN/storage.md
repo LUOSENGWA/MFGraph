@@ -2,6 +2,19 @@
 
 [English](../storage.md) | **简体中文**
 
+## 选择存储后端
+
+`MFGRAPH_BLOB_BACKEND` 默认取 `posix`，也支持 `s3`。通过进程环境提供
+`MFGRAPH_S3_ENDPOINT`、`MFGRAPH_S3_BUCKET`、`AWS_REGION`、`AWS_ACCESS_KEY_ID`、
+`AWS_SECRET_ACCESS_KEY` 和可选的 `AWS_SESSION_TOKEN`。妥善保管凭据和签名链接。
+切换默认值只影响新工作区。保留原 POSIX 根目录以及相同的端点与桶配置，
+已有工作区按原绑定读写，绑定不可用时返回 HTTP 503。
+
+适配器探测分片上传及版本能力。仍有引用的版本必须保留。整文件的下载签名最长
+有效期为 15 分钟。POSIX、pack 和多段文件通过授权代理读取。在隔离环境中启动
+`deploy/compose.storage-test.yml` 的一个测试服务和开发用 MySQL，然后运行
+`make test-s3`。测试自动创建和清理临时桶。
+
 ## 0.2.0 内容布局
 
 快照以整文件原始字节的 SHA-256 标识内容。整文件上传登记一个分段。
