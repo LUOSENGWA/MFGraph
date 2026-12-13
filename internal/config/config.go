@@ -39,6 +39,10 @@ const (
 	EnvAWSAccessKey        = "AWS_ACCESS_KEY_ID"
 	EnvAWSSecretKey        = "AWS_SECRET_ACCESS_KEY"
 	EnvAWSSessionToken     = "AWS_SESSION_TOKEN"
+	EnvUploadTimeout       = "MFGRAPH_UPLOAD_TIMEOUT"
+	EnvUploadSessionTTL    = "MFGRAPH_UPLOAD_SESSION_TTL"
+	EnvUploadConcurrency   = "MFGRAPH_UPLOAD_CONCURRENCY"
+	EnvTreeConcurrency     = "MFGRAPH_TREE_CONCURRENCY"
 	EnvMaxUploadBytes      = "MFGRAPH_MAX_UPLOAD_BYTES"
 	EnvPackBytes           = "MFGRAPH_PACK_BYTES"
 	EnvSmallFileBytes      = "MFGRAPH_SMALL_FILE_BYTES"
@@ -63,7 +67,7 @@ const (
 // exactly these.
 var Variables = []string{
 	EnvMode, EnvHTTPAddr, EnvAPIPrefix, EnvRoutePrefix, EnvDBDSN, EnvDSN, EnvOpsDSN, EnvMigrateOnStart,
-	EnvKernelMigrations, EnvStorageRoot, EnvDataDir, EnvTenantID, EnvMaxUploadBytes, EnvMaxJSONBodyBytes, EnvPackBytes, EnvSmallFileBytes,
+	EnvKernelMigrations, EnvStorageRoot, EnvDataDir, EnvTenantID, EnvUploadTimeout, EnvUploadSessionTTL, EnvUploadConcurrency, EnvTreeConcurrency, EnvMaxUploadBytes, EnvMaxJSONBodyBytes, EnvPackBytes, EnvSmallFileBytes,
 	EnvMaxCommitChanges, EnvAuthTokens, EnvActorGrants, EnvLogLevel, EnvLogFormat, EnvLogPseudonymKey, EnvShutdownTimeout,
 	EnvIdempotencyLease, EnvTrustedHeaderPrefix, EnvInternalTokenHeader, EnvOutboxTable, EnvModuleID, EnvModuleSocket,
 	EnvModuleInternalToken, EnvBlobBackend, EnvS3Endpoint, EnvS3Bucket, EnvAWSRegion, EnvAWSAccessKey, EnvAWSSecretKey, EnvAWSSessionToken,
@@ -179,7 +183,9 @@ type Config struct {
 	// TenantID is the tenant of every project and workspace (a ULID): in
 	// standalone mode default 00000000000000000000000000; module mode
 	// requires a fixed tenant ULID other than that one.
-	TenantID string
+	TenantID                           string
+	UploadTimeout, UploadTTL           time.Duration
+	UploadConcurrency, TreeConcurrency int
 	// MaxUploadBytes bounds one upload (default 10 GiB, 1 byte to 5 TiB).
 	MaxUploadBytes            int64
 	SmallFileBytes, PackBytes int64
@@ -476,6 +482,23 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if c.PackBytes, err = parsePositive(getenv, EnvPackBytes, 64<<20); err != nil || c.PackBytes < 64<<20 || c.PackBytes > 256<<20 {
 		return Config{}, fmt.Errorf("config: %s must be 64 to 256 MiB", EnvPackBytes)
+	}
+	c.UploadTimeout, c.UploadTTL = time.Hour, 24*time.Hour
+	for key, target := range map[string]*time.Duration{EnvUploadTimeout: &c.UploadTimeout, EnvUploadSessionTTL: &c.UploadTTL} {
+		if v := getenv(key); v != "" {
+			d, err := time.ParseDuration(v)
+			if err != nil || d < time.Second {
+				return Config{}, fmt.Errorf("config: %s must be at least one second", key)
+			}
+			*target = d
+		}
+	}
+	for key, target := range map[string]*int{EnvUploadConcurrency: &c.UploadConcurrency, EnvTreeConcurrency: &c.TreeConcurrency} {
+		v, err := parsePositive(getenv, key, 8)
+		if err != nil || v > 1024 {
+			return Config{}, fmt.Errorf("config: %s must be between 1 and 1024", key)
+		}
+		*target = int(v)
 	}
 	if c.MaxUploadBytes, err = parsePositive(getenv, EnvMaxUploadBytes, DefaultMaxUpload); err != nil || c.MaxUploadBytes > MaxUploadLimit {
 		return Config{}, fmt.Errorf("config: %s must be an integer between 1 and %d (5 TiB)", EnvMaxUploadBytes, int64(MaxUploadLimit))

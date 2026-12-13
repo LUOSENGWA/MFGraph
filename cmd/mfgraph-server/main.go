@@ -426,13 +426,31 @@ func serve(ctx context.Context, cfg config.Config, ln net.Listener, logger *slog
 			readiness = append(readiness, api.ReadinessCheck{Name: "outbox", Code: api.CodeDBUnavailable, Required: true,
 				Check: fwd.CheckSink})
 		}
-		svc, err = core.New(core.Config{TenantID: cfg.TenantID, StorageBackendID: primary, MaxUploadBytes: cfg.MaxUploadBytes,
+		svc, err = core.New(core.Config{TenantID: cfg.TenantID, StorageBackendID: primary, MaxUploadBytes: cfg.MaxUploadBytes, UploadTTL: cfg.UploadTTL,
 			SmallFileBytes: cfg.SmallFileBytes, PackBytes: cfg.PackBytes, MaxCommitChanges: cfg.MaxCommitChanges, IdempotencyLease: cfg.IdempotencyLease, HostOwnsProjects: cfg.Module()}, deps)
 		if err != nil {
 			return err
 		}
 	} else {
 		logger.Warn("no " + config.EnvDBDSN + " configured: /readyz and every business endpoint answer 503 db_unavailable")
+	}
+	if svc != nil {
+		sweepCtx, stopSweep := context.WithCancel(ctx)
+		defer stopSweep()
+		go func() {
+			ticker := time.NewTicker(time.Minute)
+			defer ticker.Stop()
+			for {
+				if err := svc.ReapUploads(sweepCtx); err != nil && sweepCtx.Err() == nil {
+					logger.Warn("upload cleanup will retry", "err", err)
+				}
+				select {
+				case <-sweepCtx.Done():
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
 	}
 	authn, err := authenticator(cfg, logger)
 	if err != nil {
@@ -452,7 +470,7 @@ func serve(ctx context.Context, cfg config.Config, ln net.Listener, logger *slog
 		Version:       version,
 		Pseudonym:     pseudo.Pseudonym,
 		// The upload limit is MaxUploadBytes (core).
-		MaxJSONBodyBytes: cfg.MaxJSONBodyBytes,
+		MaxJSONBodyBytes: cfg.MaxJSONBodyBytes, UploadTimeout: cfg.UploadTimeout, UploadConcurrency: cfg.UploadConcurrency, TreeConcurrency: cfg.TreeConcurrency,
 	}
 	if cfg.Module() {
 		opts.TrustedHeaderPrefix, opts.NoProjects = cfg.TrustedHeaderPrefix, true
