@@ -179,7 +179,12 @@ func (s *Service) InitUpload(ctx context.Context, p ports.Principal, r InitUploa
 			Checksum: r.Checksum, Backend: ws.StorageBackendID, Owner: p.Ref, OwnerUID: p.PrincipalUID, OwnerType: p.ActorType, Status: ports.UploadInitiated, Created: now, Expires: now + s.cfg.UploadTTL.Microseconds()}
 		mode := "proxy"
 		objects := s.backend(ws).Objects
-		if _, ok := objects.(ports.StagingStore); ok && objects.Capabilities().Versioning && objects.Capabilities().Presign && total > 0 {
+		if direct, ok := objects.(ports.StagingStore); ok && total > 0 {
+			if err := direct.PrepareStaging(ctx); err != nil {
+				return UploadTicket{}, mapErr(err, "upload storage")
+			}
+		}
+		if objects.Capabilities().Versioning && objects.Capabilities().Presign && total > 0 {
 			mode = "presigned"
 			u.NativeID = "versioned-parts"
 		}

@@ -156,3 +156,12 @@ func (s *Store) Assemble(ctx context.Context, key string, parts []ports.ObjectIn
 	}
 	return obj, err
 }
+
+// PrepareStaging supports clients that begin uploading before a readiness
+// probe. A successful single PUT says nothing about multipart support.
+func (s *Store) PrepareStaging(ctx context.Context) error {
+	if s.checked.Load() {
+		return nil
+	}
+	return s.Check(ctx)
+}
