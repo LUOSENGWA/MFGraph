@@ -167,6 +167,25 @@ func TestMySQL(t *testing.T) {
 	}
 	checkActorTypeColumns(t, db, dbName)
 
+	// Simulate a crash after DDL commits but before recording each version.
+	// In particular, an upgrade retry must tolerate pre-existing indexes as
+	// well as pre-existing columns on all three engines.
+	for _, v := range []string{"0005_locks", "0007_derived_artifacts", "0010_content_extents_packs", "0011_project_commits_restore_pins", "0012_workspace_fencing", "0013_gc_state", "0014_outbox_indexes_retention"} {
+		t.Run("replay_"+v, func(t *testing.T) {
+			if _, err := db.ExecContext(ctx, "DELETE FROM schema_migrations WHERE component=? AND version=?", migrate.ComponentMFGraph, v); err != nil {
+				t.Fatal(err)
+			}
+			lost := errors.New("record interrupted")
+			if _, err := migrate.RunAll(ctx, failRecord{target, lost}, plans[1:], time.Now); !errors.Is(err, lost) {
+				t.Fatalf("DDL failed before fault injection: %v", err)
+			}
+			resumed, err := migrate.RunAll(ctx, target, plans[1:], time.Now)
+			if err != nil || !reflect.DeepEqual(resumed[0].Applied, []string{v}) {
+				t.Fatalf("replay: %+v %v", resumed, err)
+			}
+		})
+	}
+
 	// 5. A gap filled later (e.g. 0000 added after higher numbers were applied).
 	withGap := copyFS(t, migrations.MySQL())
 	withGap["0000_gap_fill_test.sql"] = &fstest.MapFile{Data: []byte(
@@ -181,6 +200,15 @@ func TestMySQL(t *testing.T) {
 	if !errors.Is(err, migrate.ErrUnknownVersion) {
 		t.Fatalf("missing file: err = %v", err)
 	}
+}
+
+type failRecord struct {
+	migrate.Target
+	fault error
+}
+
+func (f failRecord) RecordVersion(context.Context, string, string, string, int64) error {
+	return f.fault
 }
 
 // checkActorTypeColumns: the columns of 0009 exist as the server created
