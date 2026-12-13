@@ -84,16 +84,41 @@ POST   /api/v1/workspaces/{id}/promote
 ## Upload
 
 ```text
-POST   /api/v1/uploads                       start an upload in parts (workspace_id in the body)
+POST   /api/v1/workspaces/{workspace_id}/uploads
+GET    /api/v1/workspaces/{workspace_id}/uploads
+GET    /api/v1/workspaces/{workspace_id}/usage
 GET    /api/v1/uploads/{upload_id}
 POST   /api/v1/uploads/{upload_id}/parts
+PUT    /api/v1/uploads/{upload_id}/parts?part_number=1
 POST   /api/v1/uploads/{upload_id}/complete
 DELETE /api/v1/uploads/{upload_id}
 ```
 
-Large files use presigned multipart URLs. The API returns metadata and URLs, not file bytes. All of these are
-below `/uploads/`, the path prefix (like `/objects/` of the whole-file upload) that a proxy can give larger
-upload limits.
+0.2.0 supports restartable sessions in both modes. Create a session with
+`path`, `size_bytes`, optional `checksum_sha256`, `part_size_bytes` and
+`chunking` (`whole` by default or `fixed` above 64 MiB). The default limit
+is 10 GiB. The default part size is 16 MiB. A ticket supplies `part_size`,
+`total_parts`, `mode`, expiry and an initial set of URLs.
+
+Send a raw PUT for each part. Send credentials only to the relative proxy
+URL. A presigned URL grants access to one private versioned object for
+at most 15 minutes. Submit the ordered part numbers and ETags in `parts`.
+Progress lists missing numbers and the verified byte count. The service
+hashes the contiguous prefix, pins each direct upload by version and uses
+server-side copies. A client that never checks progress pays for remaining
+verification during completion. Relay assembly streams the original parts
+through SHA-256 once. A successful completion stages content, without
+moving a branch. Retrying the same manifest returns the original receipt.
+
+Each workspace reserves bytes until completion, cancellation or expiry.
+Its used balance counts each distinct verified digest once. Quota errors
+return 413 and a missing ledger returns 503. The quota field is omitted
+when unlimited. Set `MFGRAPH_UPLOAD_SESSION_TTL` (24h),
+`MFGRAPH_UPLOAD_TIMEOUT` (1h), `MFGRAPH_UPLOAD_CONCURRENCY` (8) and
+`MFGRAPH_TREE_CONCURRENCY` (8) to tune the defaults. Standalone operators
+may supply a JSON map of actor references to comma-separated grants in
+`MFGRAPH_ACTOR_GRANTS`. Ordinary tokens default to read and write within
+their own projects. Grant admin explicitly.
 
 ## Lock
 

@@ -84,15 +84,33 @@ POST   /api/v1/workspaces/{id}/promote
 ## 上传
 
 ```text
-POST   /api/v1/uploads                       开始一次分片上传（workspace_id 放在请求体里）
+POST   /api/v1/workspaces/{workspace_id}/uploads
+GET    /api/v1/workspaces/{workspace_id}/uploads
+GET    /api/v1/workspaces/{workspace_id}/usage
 GET    /api/v1/uploads/{upload_id}
 POST   /api/v1/uploads/{upload_id}/parts
+PUT    /api/v1/uploads/{upload_id}/parts?part_number=1
 POST   /api/v1/uploads/{upload_id}/complete
 DELETE /api/v1/uploads/{upload_id}
 ```
 
-大文件使用预签名 multipart URL。API 返回元数据与 URL，不返回文件字节。这些接口都在 `/uploads/` 下：和整文件上传的
-`/objects/` 一样，代理可以按这个路径前缀放宽上传限制。
+0.2.0 在两种部署模式下支持续传。初始化传入 `path`、`size_bytes`，
+可选 `checksum_sha256`、`part_size_bytes` 和 `chunking`。默认布局为 `whole`，
+超过 64 MiB 可以指定 `fixed`。文件上限默认 10 GiB，每片默认 16 MiB。
+返回 `part_size`、`total_parts`、`mode`、到期时间及首批 URL。
+
+每片使用 PUT 发送原始字节。只有相对路径的代理地址需要身份凭据。
+预签名地址最长有效 15 分钟，只允许写入一个临时对象。查询进度返回缺片和已校验
+字节数。完成时按顺序提交片号及 ETag。直传按版本固定每片，按连续前缀校验并由
+存储端组装。未主动查询进度时，完成请求需等待剩余分片校验。代理按原始字节流式
+组装并计算 SHA-256。完成仅登记暂存内容，重发相同清单返回同一结果。
+
+工作区在初始化时预留额度，完成后按整文件哈希去重结算，取消或到期释放预留。
+超额返回 413，账本缺失返回 503。不限额时省略额度字段。会话有效期
+`MFGRAPH_UPLOAD_SESSION_TTL` 默认 24h，接收超时 `MFGRAPH_UPLOAD_TIMEOUT` 默认
+1h，进程上传和树操作并发数 `MFGRAPH_UPLOAD_CONCURRENCY`、`MFGRAPH_TREE_CONCURRENCY`
+各默认 8。独立部署可用 `MFGRAPH_ACTOR_GRANTS` 提供从主体引用到逗号分隔能力的 JSON
+映射。原有令牌默认可读写本人项目，管理权限需显式配置。
 
 ## 锁
 
