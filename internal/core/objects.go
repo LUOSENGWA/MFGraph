@@ -58,7 +58,20 @@ func (s *Service) PutObject(ctx context.Context, p ports.Principal, req PutObjec
 	}
 	blob = ports.Blob{WorkspaceID: ws.ID, Hash: info.Hash, Size: info.Size, StorageKey: storagekey.ObjectKey(info.Hash),
 		Status: ports.BlobStaged, CreatedAtUs: s.nowUs()}
-	err = s.d.Store.WithTx(ctx, func(ctx context.Context, tx ports.Tx) error { return s.d.Store.InsertBlob(ctx, tx, blob) })
+	err = s.d.Store.WithTx(ctx, func(ctx context.Context, tx ports.Tx) error {
+		if err := s.d.Store.InsertBlob(ctx, tx, blob); err != nil {
+			return err
+		}
+		ok, err := s.d.Store.SetExtents(ctx, tx, ws.ID, blob.Hash, ports.LayoutWhole, []ports.Extent{{Key: blob.StorageKey, Length: blob.Size}}, blob.CreatedAtUs)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return ports.ErrInvalidLayout
+		}
+		blob.Chunking, blob.StorageKey = ports.LayoutWhole, ""
+		return nil
+	})
 	if errors.Is(err, ports.ErrAlreadyExists) {
 		old, err := s.d.Store.GetBlob(ctx, nil, ws.ID, info.Hash)
 		return old, false, mapErr(err, "blob")

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/LUOSENGWA/MFGraph/internal/contenthash"
+	"github.com/LUOSENGWA/MFGraph/internal/layout"
 	"github.com/LUOSENGWA/MFGraph/internal/pathx"
 	"github.com/LUOSENGWA/MFGraph/internal/ports"
 	"github.com/LUOSENGWA/MFGraph/internal/tree"
@@ -227,9 +228,9 @@ func (s *Service) checkBlobs(ctx context.Context, ws ports.Workspace, hashes []c
 		return nil, blobMissing(ReasonNotUploaded, "content not uploaded to this workspace", missing)
 	}
 	for _, h := range hashes {
-		info, err := s.d.Objects.Stat(ctx, storageKey(ws, blobs[h]))
+		_, err := s.source(ws).Check(ctx, blobs[h])
 		switch {
-		case errors.Is(err, ports.ErrNotFound) || err == nil && info.Size != blobs[h].Size:
+		case layout.Missing(err):
 			missing = append(missing, h.String())
 		case err != nil:
 			return nil, mapErr(err, "object")
@@ -246,8 +247,8 @@ func blobMissing(reason, message string, hashes []string) *Error {
 	return newError(CodeBlobMissing, message, map[string]any{"reason": reason, "hashes": hashes})
 }
 
-func storageKey(ws ports.Workspace, b ports.Blob) string {
-	return ws.StoragePrefix + "/" + b.StorageKey
+func (s *Service) source(ws ports.Workspace) layout.Source {
+	return layout.Source{DB: s.d.Store, Objects: s.d.Objects, Prefix: ws.StoragePrefix, Logger: s.d.Logger}
 }
 
 // treeError maps the errors of tree.Apply and tree.Graft.
