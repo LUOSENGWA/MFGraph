@@ -128,6 +128,21 @@ workspaces). An `Idempotency-Key` is replayed only to the actor that used it,
 with the same type: the same reference with another type gets
 `409 idempotency_key_reuse`.
 
+### Upgrade contract for 0.2.0
+
+The host must strip client-supplied trusted headers and add the following
+claims **before** switching to a module that enforces this contract. Until
+enforcement ships, keep the 0.1.0 host admission checks in place.
+
+| Input or condition | Required result |
+|---|---|
+| `<prefix>MFGraph-Capabilities` | A single comma-separated list of distinct `read`, `write`, `admin` grants. Missing, duplicated or malformed credentials yield 401 |
+| Hidden project or resource | 404 before evaluating the required capability |
+| Visible resource, missing grant | 403 `capability_denied`. Takeover, forced unlock and manual GC require `admin`. MCP checks each tool |
+| `<prefix>MFGraph-Quota-Bytes` | Workspace bytes. Absent means unlimited, zero means zero. Reject ambiguous or malformed values |
+| Quota lookup unavailable | Host refuses forwarding with 503. Module ledger unavailable also yields 503. Insufficient workspace balance yields 413 |
+| `X-MFGraph-Lock-Id` and `X-MFGraph-Fencing-Token` | Relay both unchanged. They originate at the client. Exclude credentials from logs and events |
+
 ## Uploads
 
 `PUT {prefix}/objects/{workspace_id}` is the upload of
