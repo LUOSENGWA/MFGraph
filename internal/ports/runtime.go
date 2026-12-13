@@ -30,6 +30,7 @@ const (
 	EventSnapshotCreated  = "mfgraph.snapshot_created"
 	EventLockAcquired     = "mfgraph.lock_acquired"
 	EventLockReleased     = "mfgraph.lock_released"
+	EventBranchDeleted    = "mfgraph.branch_deleted"
 	EventLockExpired      = "mfgraph.lock_expired"
 )
 
@@ -37,9 +38,9 @@ const (
 // first core slice emits.
 var (
 	EventKinds = []string{EventWorkspaceCreated, EventBranchCreated, EventCommitCreated, EventSnapshotRestored,
-		EventBranchUpdated, EventSnapshotCreated, EventLockAcquired, EventLockReleased, EventLockExpired}
+		EventBranchUpdated, EventSnapshotCreated, EventLockAcquired, EventLockReleased, EventLockExpired, EventBranchDeleted}
 	EmittedEventKinds = []string{EventWorkspaceCreated, EventBranchCreated, EventCommitCreated, EventSnapshotRestored,
-		EventBranchUpdated, EventLockAcquired, EventLockReleased, EventLockExpired}
+		EventBranchUpdated, EventSnapshotCreated, EventLockAcquired, EventLockReleased, EventLockExpired, EventBranchDeleted}
 )
 
 // Event is one outbox row (table outbox_events). It is written with status

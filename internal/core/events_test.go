@@ -300,6 +300,16 @@ func TestEnvelopeWithoutTenant(t *testing.T) {
 	if err := svc.SweepLeases(ctx); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := svc.CreateSnapshot(ctx, managerP, ws.Workspace.ID, core.SnapshotRequest{BranchID: ws.MainBranchID, Trigger: "checkpoint"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	side, err := svc.CreateBranch(ctx, managerP, ws.Workspace.ID, core.BranchRequest{Name: "side"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = svc.DeleteBranch(ctx, managerP, ws.Workspace.ID, side.ID); err != nil {
+		t.Fatal(err)
+	}
 	rows, _ := store.Events(ctx)
 	kinds := map[string]bool{}
 	var walk func(path string, v any)

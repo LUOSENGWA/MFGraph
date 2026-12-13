@@ -111,6 +111,11 @@ type workspaceCreatedData struct {
 }
 
 // branchCreatedData is the data of mfgraph.branch_created.
+type branchDeletedData struct {
+	WorkspaceID string `json:"workspace_id"`
+	BranchID    string `json:"branch_id"`
+	RefName     string `json:"ref_name"`
+}
 type branchCreatedData struct {
 	WorkspaceID string `json:"workspace_id"`
 	BranchID    string `json:"branch_id"`
@@ -119,14 +124,15 @@ type branchCreatedData struct {
 }
 
 // eventData lists the data of every event this version emits
-// (mfgraph.snapshot_created is registered but not emitted).
+// including explicit checkpoints.
 var eventData = map[string]any{
+	ports.EventBranchDeleted:    branchDeletedData{},
 	ports.EventWorkspaceCreated: workspaceCreatedData{},
 	ports.EventBranchCreated:    branchCreatedData{},
 	ports.EventCommitCreated:    commitData{},
 	ports.EventSnapshotRestored: restoreData{},
 	ports.EventBranchUpdated:    branchUpdatedData{},
-	ports.EventSnapshotCreated:  nil,
+	ports.EventSnapshotCreated:  commitData{},
 	ports.EventLockAcquired:     lockAcquiredData{},
 	ports.EventLockReleased:     lockReleasedData{},
 	ports.EventLockExpired:      lockExpiredData{},

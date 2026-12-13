@@ -265,6 +265,7 @@ type Store interface {
 	UsageRepo
 	UploadRepo
 	LeaseRepo
+	WorkstreamRepo
 	SnapshotRepo
 	BlobRepo
 	ExtentRepo

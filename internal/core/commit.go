@@ -355,36 +355,14 @@ func (s *Service) record(ctx context.Context, p ports.Principal, ws ports.Worksp
 	if files < 0 || bytes < 0 {
 		return CommitResult{}, fmt.Errorf("core: snapshot counts %d files, %d bytes", files, bytes)
 	}
-	snap := ports.Snapshot{ID: s.d.IDs.NewID(), WorkspaceID: ws.ID, ProjectID: ws.ProjectID, BranchID: branch.ID,
-		RefName: branch.RefName, AuthorRef: p.Ref, AuthorPrincipalUID: p.PrincipalUID, AuthorType: p.ActorType,
-		OnBehalfOfRef: p.OnBehalfOfRef, OnBehalfOfType: p.OnBehalfOfType, Message: r.message,
-		TriggerKind: r.trigger, RootTreeHash: r.root, TreeFormatVersion: tree.FormatVersion, ParentIDs: parents,
-		EntryCount: files, TotalBytes: bytes, CreatedAtUs: now}
+	snap := s.newSnapshot(p, ws, branch, now, r.trigger, r.message, r.root, tree.Stats{Files: files, Bytes: bytes}, parents)
 	result := CommitResult{SnapshotID: snap.ID, BranchID: branch.ID, RefName: branch.RefName, Generation: branch.Generation + 1,
 		RootTreeHash: r.root.String(), ParentIDs: parents, RestoredFrom: r.restoredFrom, CreatedAtUs: now}
-	commit := commitData{WorkspaceID: ws.ID, SnapshotID: snap.ID, BranchID: branch.ID, RefName: branch.RefName,
-		RootTreeHash: r.root.String(), ParentIDs: parents, TriggerKind: r.trigger, EntryCount: files, TotalBytes: bytes}
-	if p.OnBehalfOfRef != "" {
-		a := actorOf(p.OnBehalfOfRef, p.OnBehalfOfType)
-		commit.OnBehalfOf = &a
-	}
-	var data any = commit
-	if r.event == ports.EventSnapshotRestored {
-		data = restoreData{commitData: commit, RestoredFrom: r.restoredFrom}
-	}
-	var prevHead *string
-	if branch.HeadSnapshotID != "" {
-		prevHead = &branch.HeadSnapshotID
-	}
 	reason := ReasonCommit
 	if r.event == ports.EventSnapshotRestored {
 		reason = ReasonRestore
 	}
-	evs, err := s.events(p, ws.ProjectID, now,
-		eventSpec{kind: r.event, workspaceID: ws.ID, key: snap.ID, version: 1, data: data},
-		eventSpec{kind: ports.EventBranchUpdated, workspaceID: ws.ID, key: branch.ID, version: branch.Generation + 1,
-			data: branchUpdatedData{WorkspaceID: ws.ID, BranchID: branch.ID, RefName: branch.RefName, HeadSnapshotID: snap.ID,
-				PreviousHeadSnapshotID: prevHead, Generation: branch.Generation + 1, Reason: reason}})
+	evs, err := s.events(p, ws.ProjectID, now, snapshotSpec(snap, r.event, r.restoredFrom), headEvent(branch, snap.ID, reason))
 	if err != nil {
 		return CommitResult{}, err
 	}

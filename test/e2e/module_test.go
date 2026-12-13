@@ -836,7 +836,7 @@ func TestModuleModeEvents(t *testing.T) {
 		"mfgraph.workspace_created" || !slices.Equal(registered, []string{
 		"mfgraph.workspace_created", "mfgraph.branch_created", "mfgraph.commit_created",
 		"mfgraph.snapshot_restored", "mfgraph.branch_updated", "mfgraph.snapshot_created",
-		"mfgraph.lock_acquired", "mfgraph.lock_released", "mfgraph.lock_expired",
+		"mfgraph.lock_acquired", "mfgraph.lock_released", "mfgraph.lock_expired", "mfgraph.branch_deleted",
 	}) {
 		t.Fatalf("emitted %v, registered %v", kinds, registered)
 	}

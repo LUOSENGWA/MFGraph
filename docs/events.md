@@ -70,14 +70,15 @@ example above is that of `mfgraph.workspace_created` for project
 | Event | Emitted when | `data` fields |
 |---|---|---|
 | `mfgraph.workspace_created` | a workspace is created; followed by `mfgraph.branch_created` for its main branch, in the same transaction | `workspace_id`, `main_branch_id`, `storage_backend_id` |
-| `mfgraph.branch_created` | a branch is created (in this version: the main branch of a new workspace) | `workspace_id`, `branch_id`, `ref_name`, `generation` |
+| `mfgraph.branch_created` | a branch is created | `workspace_id`, `branch_id`, `ref_name`, `generation` |
 | `mfgraph.commit_created` | a commit creates a snapshot; followed by `mfgraph.branch_updated` with reason `commit` | `workspace_id`, `snapshot_id`, `branch_id`, `ref_name`, `root_tree_hash`, `parent_ids`, `trigger_kind`, `entry_count`, `total_bytes`, `on_behalf_of` |
 | `mfgraph.snapshot_restored` | a restore creates a snapshot; followed by `mfgraph.branch_updated` with reason `restore` | `workspace_id`, `snapshot_id`, `branch_id`, `ref_name`, `root_tree_hash`, `parent_ids`, `trigger_kind`, `entry_count`, `total_bytes`, `on_behalf_of`, `restored_from` |
 | `mfgraph.branch_updated` | a commit or a restore moved the head of a branch | `workspace_id`, `branch_id`, `ref_name`, `head_snapshot_id`, `previous_head_snapshot_id`, `generation`, `reason` |
-| `mfgraph.snapshot_created` | registered, not emitted by this version: it is reserved for snapshots made explicitly (a checkpoint, or a snapshot taken before a restore). This version creates snapshots only by commits and restores, which have their own events, and a restore keeps the history, so it needs no snapshot before it. The version that adds explicit snapshots emits it and lists its fields here. | — |
+| `mfgraph.snapshot_created` | explicit snapshot, checkpoint or pre-restore copy | `workspace_id`, `snapshot_id`, `branch_id`, `ref_name`, `root_tree_hash`, `parent_ids`, `trigger_kind`, `entry_count`, `total_bytes`, `on_behalf_of` |
 | `mfgraph.lock_acquired` | acquisition or takeover | `lock_id`, `workspace_id`, `mode`, `expires_at_us` |
 | `mfgraph.lock_released` | release | `lock_id`, `workspace_id`, `mode` |
 | `mfgraph.lock_expired` | first observation of expiration | `lock_id`, `workspace_id`, `expired_at_us` |
+| `mfgraph.branch_deleted` | a branch was archived | `workspace_id`, `branch_id`, `ref_name` |
 
 Only the listed fields may appear in lock event data. Inspect paths through the
 authorized lock listing. Never include a path prefix, fencing token or release
