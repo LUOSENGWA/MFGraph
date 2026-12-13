@@ -23,17 +23,14 @@ import (
 // upgradeBase is the commit of main whose schema precedes migration 0009
 // (M1.0a, before the module form); MFGRAPH_E2E_UPGRADE_FROM names another.
 const upgradeBase = "dd5359e04530e3516ff638a417fe94c6cae751cd"
+const module010 = "aad5f73f2fe19dbe0d26dbf3f626758bec3b349e"
 
-// oldServer builds the server of upgradeBase from the git history (git
+// oldServer builds the server of a given commit from the git history (git
 // archive, then go build without network access). Without git or the
 // commit (a shallow clone) the test is skipped, unless
 // MFGRAPH_E2E_REQUIRE_UPGRADE=1 (CI) makes that a failure.
-func oldServer(t *testing.T) string {
+func oldServer(t *testing.T, commit string) string {
 	t.Helper()
-	commit := os.Getenv("MFGRAPH_E2E_UPGRADE_FROM")
-	if commit == "" {
-		commit = upgradeBase
-	}
 	unavailable := func(why string, err error) string {
 		t.Helper()
 		if os.Getenv("MFGRAPH_E2E_REQUIRE_UPGRADE") == "1" {
@@ -79,7 +76,7 @@ func oldServer(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	bin := filepath.Join(dir, "mfgraph-server-"+commit[:7])
+	bin := filepath.Join(dir, "mfgraph-server")
 	build := exec.Command("go", "build", "-o", bin, "./cmd/mfgraph-server")
 	build.Dir = dir
 	build.Env = append(os.Environ(), "GOFLAGS=-mod=readonly", "GOWORK=off")
@@ -126,6 +123,9 @@ func schemaOf(t *testing.T, dsn string) string {
 			}
 			out = append(out, strings.Join(line, " "))
 		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
 		rows.Close()
 	}
 	return strings.Join(out, "\n")
@@ -137,8 +137,8 @@ func schemaOf(t *testing.T, dsn string) string {
 //  1. the old server creates its schema and data (project, workspace,
 //     uploads, commits, an idempotent commit, a restore);
 //  2. this server on that schema without migrating: /readyz 503
-//     schema_behind with mfgraph/0009_actor_types, and an ERROR line;
-//  3. migrate applies 0009 only;
+//     schema_behind with exactly the pending versions, and an ERROR line;
+//  3. migrate fills the two gaps and applies the remaining changes;
 //  4. this server serves the old data and replays the old idempotent
 //     commit; the schema equals that of a fresh installation;
 //  5. rollback: the old server runs on the new schema without automatic
@@ -146,7 +146,19 @@ func schemaOf(t *testing.T, dsn string) string {
 //
 // It runs on MySQL 8.0 and seekdb like every e2e test.
 func TestUpgradeFromMain(t *testing.T) {
-	old := oldServer(t)
+	base := os.Getenv("MFGRAPH_E2E_UPGRADE_FROM")
+	if base == "" {
+		base = upgradeBase
+	}
+	testUpgrade(t, base)
+}
+
+// Use the immutable release commit even when the local tag is missing.
+func TestUpgradeFromModule010(t *testing.T) { testUpgrade(t, module010) }
+
+func testUpgrade(t *testing.T, base string) {
+	t.Helper()
+	old := oldServer(t, base)
 	e := newEnv(t) // MFGRAPH_MIGRATE_ON_START=true
 	s := startBinary(t, old, e)
 	c := s.client(tokenA)
@@ -159,7 +171,31 @@ func TestUpgradeFromMain(t *testing.T) {
 	c.expect(c.json("POST", "/api/v1/snapshots/"+sd.first.SnapshotId+"/restore",
 		gen.RestoreRequest{BranchId: sd.branch.BranchId, ExpectedGeneration: idem.Generation}, nil), "old server: restore", http.StatusCreated,
 		&restored)
+	const staged = "pending at upgrade"
+	previous := c.upload(sd.ws.WorkspaceId, staged)
 	s.stop()
+
+	db, err := sql.Open("mysql", e["MFGRAPH_DB_DSN"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var haveActorTypes int
+	if err := db.QueryRow("SELECT COUNT(*) FROM schema_migrations WHERE component='mfgraph' AND version='0009_actor_types'").Scan(&haveActorTypes); err != nil {
+		t.Fatal(err)
+	}
+	if base == module010 && haveActorTypes != 1 {
+		t.Fatal("expected the 0.1.0 migration history")
+	}
+	pending := []string{"0005_locks", "0007_derived_artifacts"}
+	if haveActorTypes == 0 {
+		pending = append(pending, "0009_actor_types")
+	}
+	pending = append(pending, "0010_content_extents_packs", "0011_project_commits_restore_pins", "0012_workspace_fencing", "0013_gc_state", "0014_outbox_indexes_retention")
+	var backlog int
+	if err := db.QueryRow("SELECT COUNT(*) FROM outbox_events WHERE status='pending'").Scan(&backlog); err != nil || backlog == 0 {
+		t.Fatalf("missing pre-upgrade backlog: %v", err)
+	}
 
 	// 2. Not migrated: not ready, and an ERROR line.
 	noMigrate := env{}
@@ -175,7 +211,7 @@ func TestUpgradeFromMain(t *testing.T) {
 	}
 	_ = json.Unmarshal(r.body, &envl)
 	if r.status != 503 || envl.Code != "db_unavailable" || envl.Details["check"] != "db" || envl.Details["reason"] != "schema_behind" ||
-		fmt.Sprint(envl.Details["missing"]) != "[mfgraph/0009_actor_types]" {
+		fmt.Sprint(envl.Details["missing"]) != "[mfgraph/"+strings.Join(pending, " mfgraph/")+"]" {
 		t.Fatalf("readyz before migrate: %d %s", r.status, r.body)
 	}
 	if !strings.Contains(n.logs.String(), "level=ERROR") || !strings.Contains(n.logs.String(), "schema is behind this build") {
@@ -183,14 +219,20 @@ func TestUpgradeFromMain(t *testing.T) {
 	}
 	n.stop()
 
-	// 3. migrate: 0009 only.
+	// 3. Upgrade only outstanding migrations, retaining older checksums.
 	cmd := exec.Command(serverBin, "migrate")
 	cmd.Env = append(os.Environ(), "MFGRAPH_DB_DSN="+e["MFGRAPH_DB_DSN"])
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), `"component":"mfgraph","applied":["0009_actor_types"],"skipped":6`) {
+	applied, _ := json.Marshal(pending)
+	want := fmt.Sprintf(`"component":"mfgraph","applied":%s,"skipped":%d`, applied, 6+haveActorTypes)
+	if err != nil || !strings.Contains(string(out), want) {
 		t.Fatalf("migrate: %v\n%s", err, out)
 	}
 
+	var kept int
+	if err := db.QueryRow("SELECT COUNT(*) FROM outbox_events WHERE status='pending' AND id IS NULL").Scan(&kept); err != nil || kept != backlog {
+		t.Fatalf("legacy events lost: %d of %d: %v", kept, backlog, err)
+	}
 	// 4. The old data with this server.
 	n = start(t, noMigrate)
 	c = n.client(tokenA)
@@ -212,7 +254,10 @@ func TestUpgradeFromMain(t *testing.T) {
 	if replay.SnapshotId != idem.SnapshotId {
 		t.Fatalf("replay: %s, want %s", replay.SnapshotId, idem.SnapshotId)
 	}
-	next := c.commit(sd.ws.WorkspaceId, sd.branch.BranchId, restored.Generation, put("after.txt", c.upload(sd.ws.WorkspaceId, "after\n")))
+	next := c.commit(sd.ws.WorkspaceId, sd.branch.BranchId, restored.Generation, put("after.txt", c.upload(sd.ws.WorkspaceId, "after\n")), put("previous.txt", previous))
+	if got := c.file(next.SnapshotId, "previous.txt", nil); got.status != 200 || string(got.body) != staged || got.header.Get("ETag") != "\""+sha(staged)+"\"" {
+		t.Fatalf("legacy staged object changed: %d %q", got.status, got.body)
+	}
 	if c.snapshot(next.SnapshotId).AuthorRef != actorA {
 		t.Fatal("new commit after the upgrade")
 	}
@@ -232,8 +277,8 @@ func TestUpgradeFromMain(t *testing.T) {
 	if r := o.client(tokenA).do("GET", "/readyz", nil, nil); r.status != 200 {
 		t.Fatalf("old server on the new schema: readyz %d %s", r.status, r.body)
 	}
-	if s := o.client(tokenA).snapshot(next.SnapshotId); s.AuthorRef != actorA {
-		t.Fatalf("old server reads a new snapshot: %+v", s)
+	if got := o.client(tokenA).file(sd.first.SnapshotId, "a.txt", nil); got.status != 200 || string(got.body) != contentA {
+		t.Fatalf("rollback: %d %q", got.status, got.body)
 	}
 	o.stop()
 	cmd = exec.Command(old)
@@ -247,5 +292,5 @@ func TestUpgradeFromMain(t *testing.T) {
 		t.Fatalf("old server with MFGRAPH_MIGRATE_ON_START=true on the new schema: %v\n%s", err, out)
 	}
 	t.Logf("measured: upgraded from %s with data; schema = fresh installation; rollback works only without automatic migration",
-		upgradeBase[:7])
+		base)
 }
