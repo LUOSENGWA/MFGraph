@@ -1,0 +1,128 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/LUOSENGWA/MFGraph/internal/api/gen"
+)
+
+func TestModuleUpload(t *testing.T) {
+	t.Run("small", func(t *testing.T) { moduleUpload(t, 2) })
+	if os.Getenv("MFGRAPH_E2E_LARGE_RESUME") == "1" {
+		for _, n := range []int{64, 640} {
+			t.Run(fmt.Sprintf("%dGiB", n/64), func(t *testing.T) { moduleUpload(t, n) })
+		}
+	}
+}
+
+func moduleUpload(t *testing.T, count int) {
+	m := newModuleEnv(t)
+	m.migrate()
+	s := m.start(nil)
+	actor := defaultClaims(projP)
+	ws, br := s.workspace(actor)
+	const size = 16 << 20
+	total := int64(size) * int64(count)
+	route := "/workspaces/" + ws + "/uploads"
+	r := s.json(actor, "POST", route, map[string]any{"path": "over", "size_bytes": int64(10<<30) + 1})
+	s.expect(r, "one byte above the hard limit", 413, nil)
+	if r.code() != "file_too_large" {
+		t.Fatal(r.code())
+	}
+	start := time.Now()
+	var u gen.UploadTicket
+	s.expect(s.json(actor, "POST", route, map[string]any{"path": "large.bin", "size_bytes": total}), "reserve", 201, &u)
+	if u.PartSize != size || u.TotalParts != count || u.Mode != "proxy" {
+		t.Fatal("wrong transport parameters")
+	}
+	path := "/uploads/" + u.UploadId
+	payload := make([]byte, size)
+	// Non-compressible bytes and a unique prefix per part defeat deduplication.
+	for i := 0; i < size; i += 32 {
+		block := sha256.Sum256([]byte(strconv.Itoa(i)))
+		copy(payload[i:], block[:])
+	}
+	parts := make([]gen.PartETag, count)
+	h := sha256.New()
+	sample := func(index int) {
+		pid := strconv.Itoa(s.cmd.Process.Pid)
+		if b, err := exec.Command("ps", "-o", "rss=", "-p", pid).Output(); err == nil {
+			t.Logf("parts=%d rss_KiB=%s elapsed=%s", index, strings.TrimSpace(string(b)), time.Since(start))
+		}
+	}
+	for i := 0; i < count; i++ {
+		if i == count/2 {
+			s.kill()
+			s = m.start(nil)
+			var st gen.UploadStatus
+			s.expect(s.json(actor, "GET", path, nil), "resume after kill", 200, &st)
+			if st.VerifiedBytes != int64(i*size) || len(st.Uploaded) != i || len(st.Missing) != count-i {
+				t.Fatalf("progress mismatch %d/%d/%d", st.VerifiedBytes, len(st.Uploaded), len(st.Missing))
+			}
+			for j, n := range st.Missing {
+				if n != i+j+1 {
+					t.Fatal("bad missing list")
+				}
+			}
+		}
+		if i%32 == 0 {
+			sample(i)
+		}
+		binary.BigEndian.PutUint64(payload, uint64(i))
+		h.Write(payload)
+		r := s.do(actor, "PUT", modBase+path+"/parts?part_number="+strconv.Itoa(i+1), bytes.NewReader(payload), map[string]string{"Content-Type": "application/octet-stream"})
+		s.expect(r, "part", 200, nil)
+		parts[i] = gen.PartETag{PartNumber: i + 1, Etag: r.header.Get("ETag")}
+	}
+	sample(count)
+	before := time.Now()
+	var receipt, replay gen.UploadReceipt
+	body := gen.CompleteUploadBody{Parts: parts}
+	s.expect(s.json(actor, "POST", path+"/complete", body), "complete", 200, &receipt)
+	finish := time.Since(before)
+	sample(count)
+	expected := fmt.Sprintf("sha256:%x", h.Sum(nil))
+	if receipt.ContentHash != expected || !receipt.Staged || receipt.SizeBytes != total {
+		t.Fatal("incorrect digest or size")
+	}
+	s.expect(s.json(actor, "POST", path+"/complete", body), "repeat", 200, &replay)
+	if receipt != replay {
+		t.Fatal("receipt changed")
+	}
+	parts[0].Etag = "changed"
+	s.expect(s.json(actor, "POST", path+"/complete", body), "different manifest", 409, nil)
+	r, snap := s.commit(actor, ws, br, 1, "", putChange("large.bin", receipt.ContentHash))
+	s.expect(r, "commit", 201, nil)
+	t.Logf("bytes=%d parts=%d sent_once=%d complete=%s elapsed_to_commit=%s hash=%s", total, count, len(parts), finish, time.Since(start), expected)
+	req, err := http.NewRequest("GET", modBase+"/snapshots/"+snap+"/file?path=large.bin", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range actor.headers() {
+		req.Header.Set(k, v)
+	}
+	resp, err := s.http.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	read := sha256.New()
+	n, err := io.Copy(read, resp.Body)
+	if resp.StatusCode != 200 || n != total || err != nil || !bytes.Equal(read.Sum(nil), h.Sum(nil)) {
+		t.Fatal("streamed download mismatch", n, err)
+	}
+	t.Logf("verified download bytes=%d total=%s", n, time.Since(start))
+}
