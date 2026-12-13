@@ -132,6 +132,7 @@ type Blob struct {
 	Hash        contenthash.Hash
 	Size        int64
 	StorageKey  string
+	Chunking    string // Empty for legacy rows. Otherwise see ExtentRepo.
 	Status      string
 	CreatedAtUs int64
 }
@@ -264,5 +265,6 @@ type Store interface {
 	UsageRepo
 	SnapshotRepo
 	BlobRepo
+	ExtentRepo
 	IdempotencyRepo
 }

@@ -49,6 +49,7 @@ func Run(t *testing.T, newStore func(t *testing.T) Store) {
 		{"Snapshots", testSnapshots},
 		{"Timeline", testTimeline},
 		{"Blobs", testBlobs},
+		{"Extents", testExtents},
 		{"Idempotency", testIdempotency},
 		{"Outbox", testOutbox},
 		{"OutboxQueue", testOutboxQueue},

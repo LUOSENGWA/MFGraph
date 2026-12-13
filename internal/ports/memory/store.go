@@ -43,6 +43,7 @@ type state struct {
 	usage      map[string]int64     // workspace ID -> updated_at_us
 	snapshots  map[string]ports.Snapshot
 	blobs      map[blobKey]ports.Blob
+	extents    map[blobKey][]ports.Extent
 	idem       map[idemKey]ports.IdempotencyRecord
 	events     []ports.Event
 	delivery   map[string]ports.EventDelivery // by event ID; absent = pending, never tried
@@ -58,6 +59,7 @@ func newState() *state {
 		usage:      map[string]int64{},
 		snapshots:  map[string]ports.Snapshot{},
 		blobs:      map[blobKey]ports.Blob{},
+		extents:    map[blobKey][]ports.Extent{},
 		idem:       map[idemKey]ports.IdempotencyRecord{},
 		delivery:   map[string]ports.EventDelivery{},
 	}
@@ -84,6 +86,7 @@ func (s *state) clone() *state {
 		usage:      cloneMap(s.usage),
 		snapshots:  cloneMap(s.snapshots),
 		blobs:      cloneMap(s.blobs),
+		extents:    cloneMap(s.extents),
 		idem:       cloneMap(s.idem),
 		events:     append([]ports.Event(nil), s.events...),
 		delivery:   cloneMap(s.delivery),

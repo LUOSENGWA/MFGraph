@@ -506,7 +506,7 @@ func scanBlob(sc scanner) (ports.Blob, error) {
 	var b ports.Blob
 	var hex, algo string
 	var key []byte
-	if err := sc.Scan(&b.WorkspaceID, &hex, &algo, &b.Size, &key, &b.Status, &b.CreatedAtUs); err != nil {
+	if err := sc.Scan(&b.WorkspaceID, &hex, &algo, &b.Size, &key, &b.Status, &b.CreatedAtUs, &b.Chunking); err != nil {
 		return ports.Blob{}, err
 	}
 	h, err := parseHash(algo, hex)
@@ -517,7 +517,7 @@ func scanBlob(sc scanner) (ports.Blob, error) {
 	return b, nil
 }
 
-const blobCols = `workspace_id, blob_hash, hash_algo, size_bytes, storage_key, status, created_at_us`
+const blobCols = `workspace_id, blob_hash, hash_algo, size_bytes, storage_key, status, created_at_us, COALESCE(chunking,'')`
 
 // GetBlob implements ports.BlobRepo.
 func (s *Store) GetBlob(ctx context.Context, tx ports.Tx, workspaceID string, h contenthash.Hash) (ports.Blob, error) {
