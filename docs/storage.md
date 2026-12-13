@@ -2,6 +2,23 @@
 
 [English](storage.md) | [简体中文](zh-CN/storage.md)
 
+## Content layouts in 0.2.0
+
+A snapshot always identifies a file by the SHA-256 of its original bytes.
+A whole-file upload writes one extent. A pre-0.2.0 row without a layout
+keeps its original object key. A missing explicit layout yields `410 blob_missing`.
+
+At commit, newly staged whole files up to `MFGRAPH_SMALL_FILE_BYTES`
+(default 1 MiB, accepted range 1 byte to 16 MiB) are sorted by digest and
+written to uncompressed workspace packs. `MFGRAPH_PACK_BYTES` sets the target
+(default 64 MiB, range 64–256 MiB). The final pack may be smaller. Empty
+files remain whole. A branch conflict rolls back all pack metadata.
+
+Fixed layouts store one independent object per 4–16 MiB chunk, with a
+possibly shorter last chunk. A Range is relative to the logical file.
+Packed reads verify only the selected file slice. Fixed reads verify one
+chunk at a time. Neither path exposes a shared object's unrestricted URL.
+
 ## BlobStore interface
 
 ```text

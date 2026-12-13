@@ -410,7 +410,7 @@ func serve(ctx context.Context, cfg config.Config, ln net.Listener, logger *slog
 				Check: fwd.CheckSink})
 		}
 		svc, err = core.New(core.Config{TenantID: cfg.TenantID, MaxUploadBytes: cfg.MaxUploadBytes,
-			MaxCommitChanges: cfg.MaxCommitChanges, IdempotencyLease: cfg.IdempotencyLease, HostOwnsProjects: cfg.Module()}, deps)
+			SmallFileBytes: cfg.SmallFileBytes, PackBytes: cfg.PackBytes, MaxCommitChanges: cfg.MaxCommitChanges, IdempotencyLease: cfg.IdempotencyLease, HostOwnsProjects: cfg.Module()}, deps)
 		if err != nil {
 			return err
 		}
