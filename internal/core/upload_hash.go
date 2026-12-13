@@ -1,0 +1,229 @@
+package core
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding"
+	"errors"
+	"hash"
+	"io"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/LUOSENGWA/MFGraph/internal/contenthash"
+	"github.com/LUOSENGWA/MFGraph/internal/layout"
+	"github.com/LUOSENGWA/MFGraph/internal/ports"
+	"github.com/LUOSENGWA/MFGraph/internal/storagekey"
+)
+
+// Hash state is internal, binary and sensitive. It can include part of
+// the last SHA-256 block. Never accept it from or return it to a client.
+func resumeDigest(u ports.Upload) (hash.Hash, error) {
+	h := sha256.New()
+	if u.Verified == 0 {
+		return h, nil
+	}
+	if err := h.(encoding.BinaryUnmarshaler).UnmarshalBinary([]byte(u.HashState)); err != nil {
+		return nil, err
+	}
+	return h, nil
+}
+func saveDigest(u *ports.Upload, h hash.Hash, n int64) error {
+	b, err := h.(encoding.BinaryMarshaler).MarshalBinary()
+	if err != nil {
+		return err
+	}
+	u.HashState = string(b)
+	u.Verified += n
+	return nil
+}
+
+func (s *Service) directParts(ctx context.Context, ws ports.Workspace, u ports.Upload) ([]ports.Part, error) {
+	objects := s.backend(ws).Objects
+	dir := sessionDir(ws, u.ID)
+	var parts []ports.Part
+	cached, err := s.d.Store.UploadParts(ctx, nil, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	err = objects.Walk(ctx, dir, func(info ports.ObjectInfo) error {
+		n, err := strconv.Atoi(strings.TrimPrefix(info.Key, dir+"/"))
+		if err != nil || n < 1 || n > u.Total || info.Key != directKey(ws, u.ID, n) || info.Size != expectedPartSize(u, n) {
+			return nil
+		}
+		if n <= len(cached) && cached[n-1].Number == n && cached[n-1].ETag == info.ETag && (info.VersionID == "" || cached[n-1].Version == info.VersionID) {
+			parts = append(parts, cached[n-1])
+			return nil
+		}
+		// S3 ListObjectsV2 omits version IDs. Pin the actual object before GET.
+		v, err := objects.Stat(ctx, info.Key)
+		if errors.Is(err, ports.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if v.Size != info.Size {
+			return nil
+		}
+		if v.VersionID == "" || v.VersionID == "null" {
+			return ports.ErrStorageUnavailable
+		}
+		parts = append(parts, ports.Part{Number: n, ETag: v.ETag, Size: v.Size, Version: v.VersionID})
+		return nil
+	})
+	sort.Slice(parts, func(i, j int) bool { return parts[i].Number < parts[j].Number })
+	return parts, err
+}
+
+// verifyPrefix reads only the contiguous, previously unverified prefix of
+// immutable staged objects. A replaced or missing part invalidates the
+// digest from that part onward. DB transactions never span object reads.
+func (s *Service) verifyPrefix(ctx context.Context, ws ports.Workspace, u ports.Upload, parts []ports.Part, budget int) (ports.Upload, []ports.Part, error) {
+	v, ok := s.backend(ws).Objects.(ports.StagingStore)
+	if !ok {
+		return u, nil, ports.ErrStorageUnavailable
+	}
+	old, err := s.d.Store.UploadParts(ctx, nil, u.ID)
+	if err != nil {
+		return u, nil, err
+	}
+	previous := u
+	start := 0
+	var offset int64
+	for i, p := range parts {
+		if i >= len(old) || p.Number != i+1 || old[i].Number != p.Number || p.Version != old[i].Version || p.ETag != old[i].ETag || old[i].Checksum == "" || offset+p.Size > u.Verified {
+			break
+		}
+		parts[i].Checksum = old[i].Checksum
+		offset += p.Size
+		start++
+	}
+	if offset != u.Verified {
+		u.Verified, u.HashState, start = 0, "", 0
+	}
+	h, err := resumeDigest(u)
+	if err != nil {
+		return u, nil, err
+	}
+	for i := start; i < len(parts) && budget > 0; i++ {
+		p := &parts[i]
+		if p.Number != i+1 {
+			break
+		}
+		rc, err := v.GetVersion(ctx, directKey(ws, u.ID, p.Number), p.Version, 0, -1)
+		if err != nil {
+			return u, nil, err
+		}
+		chunk := contenthash.NewHasher()
+		n, err := io.Copy(io.MultiWriter(h, chunk), io.LimitReader(rc, p.Size+1))
+		if err = errors.Join(err, rc.Close()); err != nil {
+			return u, nil, err
+		}
+		if n != p.Size {
+			return u, nil, uploadConflict("staged part length changed")
+		}
+		p.Checksum = chunk.Sum().Hex()
+		if err = saveDigest(&u, h, n); err != nil {
+			return u, nil, err
+		}
+		budget--
+		if (i-start+1)%8 == 0 || i+1 == len(parts) || parts[i+1].Number != i+2 || budget == 0 {
+			err = s.d.Store.WithTx(ctx, func(ctx context.Context, tx ports.Tx) error {
+				cur, err := s.d.Store.GetUpload(ctx, tx, u.ID)
+				if err != nil {
+					return err
+				}
+				if err = s.activeUpload(cur); err != nil {
+					return err
+				}
+				if cur.Verified != previous.Verified || cur.HashState != previous.HashState {
+					return uploadConflict("another request updated the verified prefix")
+				}
+				for j := start; j <= i; j++ {
+					if err = s.d.Store.SaveUploadPart(ctx, tx, u.ID, parts[j], s.nowUs()); err != nil {
+						return err
+					}
+				}
+				u.Status = ports.Uploading
+				return s.d.Store.UpdateUpload(ctx, tx, u)
+			})
+			if err != nil {
+				return u, nil, err
+			}
+			previous = u
+			start = i + 1
+		}
+	}
+	return u, parts, nil
+}
+
+func (s *Service) materialize(ctx context.Context, ws ports.Workspace, u ports.Upload, parts []ports.Part) (contenthash.Hash, []ports.Extent, error) {
+	var h, expected contenthash.Hash
+	var err error
+	if u.Checksum != "" {
+		expected, err = contenthash.ParseHex(contenthash.AlgoSHA256, u.Checksum)
+		if err != nil {
+			return h, nil, err
+		}
+	}
+	store := s.backend(ws).Objects
+	var info ports.ObjectInfo
+	if u.NativeID != "" {
+		direct, ok := store.(ports.StagingStore)
+		if !ok || u.Verified != u.Size {
+			return h, nil, ports.ErrStorageUnavailable
+		}
+		digest, err := resumeDigest(u)
+		if err != nil {
+			return h, nil, err
+		}
+		h = contenthash.FromDigest([32]byte(digest.Sum(nil)))
+		if !expected.IsZero() && h != expected {
+			return h, nil, ports.ErrHashMismatch
+		}
+		src := make([]ports.ObjectInfo, len(parts))
+		for i, p := range parts {
+			src[i] = ports.ObjectInfo{Key: directKey(ws, u.ID, p.Number), Size: p.Size, VersionID: p.Version, ETag: p.ETag}
+		}
+		if u.Chunking == ports.LayoutFixed {
+			es := make([]ports.Extent, len(parts))
+			for i, p := range parts {
+				ch, err := contenthash.ParseHex(contenthash.AlgoSHA256, p.Checksum)
+				if err != nil {
+					return h, nil, err
+				}
+				key := layout.ChunkKey(ch)
+				obj, err := direct.Assemble(ctx, storagekey.Join(ws.StoragePrefix, key), src[i:i+1])
+				if err != nil {
+					return h, nil, err
+				}
+				es[i] = ports.Extent{Key: key, Length: p.Size, ChunkHash: ch, Version: obj.VersionID}
+			}
+			return h, es, nil
+		}
+		info, err = direct.Assemble(ctx, storagekey.Join(ws.StoragePrefix, storagekey.ObjectKey(h)), src)
+		if err != nil {
+			return h, nil, err
+		}
+	} else {
+		// Stream relay bytes once while assembling, verifying each ETag and
+		// the whole-file digest. Never re-read the finished object.
+		r, w := io.Pipe()
+		go func() { w.CloseWithError(s.copyParts(ctx, ws, u, parts, w)) }()
+		defer r.Close()
+		if u.Chunking == ports.LayoutFixed {
+			return layout.WriteFixed(ctx, store, ws.StoragePrefix, r, u.PartSize, u.Size, expected)
+		}
+		info, _, err = store.PutStream(ctx, sessionDir(ws, u.ID), r, u.Size, expected, func(h contenthash.Hash) string { return storagekey.Join(ws.StoragePrefix, storagekey.ObjectKey(h)) })
+		if err != nil {
+			return h, nil, err
+		}
+		h = info.Hash
+	}
+	if info.Size != u.Size {
+		return h, nil, ports.ErrSizeMismatch
+	}
+	return h, []ports.Extent{{Key: storagekey.ObjectKey(h), Length: u.Size, Version: info.VersionID}}, nil
+}

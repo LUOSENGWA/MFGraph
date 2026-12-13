@@ -34,6 +34,7 @@ const (
 
 // Config holds the settings of the use cases.
 type Config struct {
+	UploadTTL time.Duration
 	// TenantID is the tenant of every project and workspace (a ULID; in a
 	// standalone deployment MFGRAPH_TENANT_ID).
 	TenantID string
@@ -111,6 +112,9 @@ func New(cfg Config, d Deps) (*Service, error) {
 	}
 	if cfg.SmallFileBytes > layout.MaxChunk || cfg.PackBytes < cfg.SmallFileBytes || cfg.PackBytes > 256<<20 {
 		return nil, fmt.Errorf("core: invalid pack limits")
+	}
+	if cfg.UploadTTL <= 0 {
+		cfg.UploadTTL = 24 * time.Hour
 	}
 	if cfg.MaxUploadBytes <= 0 {
 		cfg.MaxUploadBytes = DefaultMaxUploadBytes
