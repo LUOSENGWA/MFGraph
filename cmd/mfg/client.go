@@ -127,7 +127,7 @@ func statusIn(code int, ok []int) bool {
 // serverError prints an error response as the server sent it.
 func serverError(resp *http.Response, stderr io.Writer) error {
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	fmt.Fprintf(stderr, "mfgraph: %s\n", resp.Status)
+	fmt.Fprintf(stderr, "mfg: %s\n", resp.Status)
 	if len(b) > 0 {
 		stderr.Write(b)
 		if b[len(b)-1] != '\n' {

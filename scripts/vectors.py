@@ -1388,7 +1388,7 @@ Check it yourself (three commands; needs Go, Python 3 and `shasum`):
 
 ```bash
 d=$(mktemp -d) && python3 scripts/vectors.py materialize nested "$d/in"
-go run ./cmd/mfgraph debug tree "$d/in" --out "$d/nodes"   # last line: root sha256:99f1d781…; compare with tree.json
+go run ./cmd/mfg debug tree "$d/in" --out "$d/nodes"   # last line: root sha256:99f1d781…; compare with tree.json
 (cd "$d/nodes" && for f in *.json; do echo "${f%.json}  $f"; done | shasum -a 256 -c -)
 ```
 
@@ -1633,8 +1633,8 @@ def find_case(name):
 def crosscheck(heavy):
     import subprocess
     import tempfile
-    exe = os.path.join(tempfile.mkdtemp(prefix="mfgraph-xc-"), "mfgraph")
-    subprocess.run(["go", "build", "-o", exe, "./cmd/mfgraph"], cwd=ROOT, check=True)
+    exe = os.path.join(tempfile.mkdtemp(prefix="mfgraph-xc-"), "mfg")
+    subprocess.run(["go", "build", "-o", exe, "./cmd/mfg"], cwd=ROOT, check=True)
     checked = 0
     for c in load("tree.json")["cases"]:
         if "error" in c or (c.get("heavy") and not heavy):

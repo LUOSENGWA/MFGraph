@@ -59,7 +59,7 @@ func TestMain(m *testing.M) {
 	for _, b := range []struct {
 		bin *string
 		pkg string
-	}{{&serverBin, "mfgraph-server"}, {&cliBin, "mfgraph"}} {
+	}{{&serverBin, "mfgraph-server"}, {&cliBin, "mfg"}} {
 		if *b.bin != "" {
 			continue
 		}

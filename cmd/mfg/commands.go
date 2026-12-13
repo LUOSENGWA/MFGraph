@@ -107,7 +107,7 @@ func usagef(format string, a ...any) error { return usageError{fmt.Sprintf(forma
 
 func (x *cli) projectCreate(a args) error {
 	if len(a.pos) != 1 {
-		return usagef("usage: mfgraph project create <name>")
+		return usagef("usage: mfg project create <name>")
 	}
 	var p gen.Project
 	if err := decode(call(x.c.CreateProject(x.ctx, &gen.CreateProjectParams{}, gen.CreateProjectRequest{Name: a.pos[0]})),
@@ -123,7 +123,7 @@ func (x *cli) projectCreate(a args) error {
 
 func (x *cli) workspaceCreate(a args) error {
 	if len(a.pos) != 1 {
-		return usagef("usage: mfgraph workspace create <project_id> [--name <display name>]")
+		return usagef("usage: mfg workspace create <project_id> [--name <display name>]")
 	}
 	req := gen.CreateWorkspaceRequest{ProjectId: a.pos[0]}
 	if n := a.flag("--name"); n != "" {
@@ -163,7 +163,7 @@ func (x *cli) upload(ws, file string) (gen.StagedObject, error) {
 
 func (x *cli) uploadCmd(a args) error {
 	if len(a.pos) < 2 {
-		return usagef("usage: mfgraph upload <workspace_id> <file>...")
+		return usagef("usage: mfg upload <workspace_id> <file>...")
 	}
 	for _, file := range a.pos[1:] {
 		o, err := x.upload(a.pos[0], file)
@@ -210,14 +210,14 @@ func (x *cli) branch(ws, id string) (gen.Branch, error) {
 
 func (x *cli) commit(a args) error {
 	if len(a.pos) < 1 || len(a.pos) == 1 && len(a.flags["--delete"]) == 0 {
-		return usagef("usage: mfgraph commit <workspace_id> [--branch <id>] [-m <message>] <path>=<file>... [--delete <path>]...")
+		return usagef("usage: mfg commit <workspace_id> [--branch <id>] [-m <message>] <path>=<file>... [--delete <path>]...")
 	}
 	ws := a.pos[0]
 	var changes []gen.Change
 	for _, spec := range a.pos[1:] {
 		path, file, ok := strings.Cut(spec, "=")
 		if !ok || path == "" || file == "" {
-			return usagef("mfgraph commit: %q is not <path>=<file>", spec)
+			return usagef("mfg commit: %q is not <path>=<file>", spec)
 		}
 		o, err := x.upload(ws, file)
 		if err != nil {
@@ -251,7 +251,7 @@ func (x *cli) commit(a args) error {
 
 func (x *cli) log(a args) error {
 	if len(a.pos) != 1 {
-		return usagef("usage: mfgraph log <workspace_id> [--branch <id>]")
+		return usagef("usage: mfg log <workspace_id> [--branch <id>]")
 	}
 	params := gen.GetTimelineParams{}
 	if b := a.flag("--branch"); b != "" {
@@ -281,7 +281,7 @@ func (x *cli) log(a args) error {
 
 func (x *cli) ls(a args) error {
 	if len(a.pos) < 1 || len(a.pos) > 2 {
-		return usagef("usage: mfgraph ls <snapshot_id> [path]")
+		return usagef("usage: mfg ls <snapshot_id> [path]")
 	}
 	params := gen.ListSnapshotTreeParams{}
 	if len(a.pos) == 2 {
@@ -322,7 +322,7 @@ func (x *cli) ls(a args) error {
 
 func (x *cli) cat(a args) error {
 	if len(a.pos) != 2 {
-		return usagef("usage: mfgraph cat <snapshot_id> <path>")
+		return usagef("usage: mfg cat <snapshot_id> <path>")
 	}
 	resp, err := x.c.GetSnapshotFile(x.ctx, a.pos[0], &gen.GetSnapshotFileParams{Path: a.pos[1]})
 	if err != nil {
@@ -338,7 +338,7 @@ func (x *cli) cat(a args) error {
 
 func (x *cli) diff(a args) error {
 	if len(a.pos) != 1 {
-		return usagef("usage: mfgraph diff <snapshot_id> [--base <snapshot_id>]")
+		return usagef("usage: mfg diff <snapshot_id> [--base <snapshot_id>]")
 	}
 	params := gen.GetSnapshotDiffParams{}
 	if b := a.flag("--base"); b != "" {
@@ -367,7 +367,7 @@ func (x *cli) diff(a args) error {
 
 func (x *cli) restore(a args) error {
 	if len(a.pos) != 1 || a.flag("--branch") == "" {
-		return usagef("usage: mfgraph restore <snapshot_id> --branch <id> [--path <path>] [-m <message>]")
+		return usagef("usage: mfg restore <snapshot_id> --branch <id> [--path <path>] [-m <message>]")
 	}
 	var s gen.Snapshot
 	if err := decode(call(x.c.GetSnapshot(x.ctx, a.pos[0], &gen.GetSnapshotParams{})), x.stderr, &s); err != nil {
@@ -416,13 +416,13 @@ func runClient(ctx context.Context, cmd string, argv []string, getenv func(strin
 	global := []string{"--url", "--token", "--prefix"}
 	a, err := parseArgs(argv, append(global, sp.valued...), sp.repeated, []string{"--json"})
 	if err != nil {
-		fmt.Fprintf(stderr, "mfgraph %s: %v\n", cmd, err)
+		fmt.Fprintf(stderr, "mfg %s: %v\n", cmd, err)
 		return 2
 	}
 	switch cmd {
 	case "project", "workspace":
 		if len(a.pos) == 0 || a.pos[0] != "create" {
-			fmt.Fprintf(stderr, "usage: mfgraph %s create ...\n", cmd)
+			fmt.Fprintf(stderr, "usage: mfg %s create ...\n", cmd)
 			return 2
 		}
 		a.pos = a.pos[1:]
@@ -447,7 +447,7 @@ func runClient(ctx context.Context, cmd string, argv []string, getenv func(strin
 	}
 	client, err := c.client()
 	if err != nil {
-		fmt.Fprintf(stderr, "mfgraph: %v\n", err)
+		fmt.Fprintf(stderr, "mfg: %v\n", err)
 		return 2
 	}
 	err = sp.run(&cli{ctx: ctx, c: client, stdout: stdout, stderr: stderr, json: a.switches["--json"]}, a)
@@ -461,7 +461,7 @@ func runClient(ctx context.Context, cmd string, argv []string, getenv func(strin
 	case errors.Is(err, errServer):
 		return 1
 	default:
-		fmt.Fprintf(stderr, "mfgraph %s: %v\n", cmd, err)
+		fmt.Fprintf(stderr, "mfg %s: %v\n", cmd, err)
 		return 1
 	}
 }

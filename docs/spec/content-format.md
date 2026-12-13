@@ -587,7 +587,7 @@ A tree node object is one standard zstd frame (RFC 8878):
   the category `invalid_node` (a node breaks a rule of the first list of
   3.8) or `invalid_tree` (every node is valid, but the tree breaks 3.6 or the
   second paragraph of 3.8).
-* `mfgraph debug tree <dir> --out <out>` prints every node of the tree of a
+* `mfg debug tree <dir> --out <out>` prints every node of the tree of a
   local directory and writes each node's canonical bytes to
   `<out>/<hex>.json`; `shasum -a 256` over those files must reproduce the
   file names.

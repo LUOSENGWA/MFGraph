@@ -18,9 +18,9 @@ import (
 
 func debugUsage(w io.Writer) {
 	fmt.Fprintln(w, "Usage:")
-	fmt.Fprintln(w, "  mfgraph debug hash <file>...")
+	fmt.Fprintln(w, "  mfg debug hash <file>...")
 	fmt.Fprintln(w, "      print sha256:<hex> and the size in bytes of each file")
-	fmt.Fprintln(w, "  mfgraph debug tree <directory> [--out <dir>]")
+	fmt.Fprintln(w, "  mfg debug tree <directory> [--out <dir>]")
 	fmt.Fprintln(w, "      build the manifest tree of a local directory (offline) and print every node;")
 	fmt.Fprintln(w, "      --out writes each node's canonical bytes to <dir>/<hex>.json (uncompressed,")
 	fmt.Fprintln(w, "      no trailing newline) so that `shasum -a 256` can check the hashes")
@@ -36,7 +36,7 @@ var unicodeTables = pathx.TableVersions
 func warnUnicodeTables(stderr io.Writer) {
 	std, xnorm, xcases := unicodeTables()
 	if err := pathx.CheckUnicodeVersions(std, xnorm, xcases); err != nil {
-		fmt.Fprintf(stderr, "mfgraph debug: warning: the Unicode tables of this build do not match the specification "+
+		fmt.Fprintf(stderr, "mfg debug: warning: the Unicode tables of this build do not match the specification "+
 			"(required V = %s; unicode %s, x/text norm %s, x/text cases %s); path normalization may differ:\n%v\n",
 			pathx.UnicodeVersion, std, xnorm, xcases, err)
 	}
@@ -57,7 +57,7 @@ func runDebug(args []string, stdout, stderr io.Writer) int {
 		debugUsage(stdout)
 		return 0
 	}
-	fmt.Fprintf(stderr, "mfgraph debug: unknown command %q\n", args[0])
+	fmt.Fprintf(stderr, "mfg debug: unknown command %q\n", args[0])
 	debugUsage(stderr)
 	return 2
 }
@@ -71,7 +71,7 @@ func debugHash(args []string, stdout, stderr io.Writer) int {
 	for _, name := range args {
 		h, n, err := hashFile(name)
 		if err != nil {
-			fmt.Fprintf(stderr, "mfgraph debug hash: %v\n", err)
+			fmt.Fprintf(stderr, "mfg debug hash: %v\n", err)
 			status = 1
 			continue
 		}
@@ -109,7 +109,7 @@ func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
 }
 
 func debugTree(args []string, stdout, stderr io.Writer) int {
-	fset := flag.NewFlagSet("mfgraph debug tree", flag.ContinueOnError)
+	fset := flag.NewFlagSet("mfg debug tree", flag.ContinueOnError)
 	fset.SetOutput(stderr)
 	out := fset.String("out", "", "write each node's canonical bytes to `dir`/<hex>.json")
 	pos, err := parseInterspersed(fset, args)
@@ -125,17 +125,17 @@ func debugTree(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "warning: %s\n", w)
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "mfgraph debug tree: %v\n", err)
+		fmt.Fprintf(stderr, "mfg debug tree: %v\n", err)
 		return 1
 	}
 	root, nodes, err := tree.Build(files)
 	if err != nil {
-		fmt.Fprintf(stderr, "mfgraph debug tree: %v\n", err)
+		fmt.Fprintf(stderr, "mfg debug tree: %v\n", err)
 		return 1
 	}
 	if *out != "" {
 		if err := os.MkdirAll(*out, 0o755); err != nil {
-			fmt.Fprintf(stderr, "mfgraph debug tree: %v\n", err)
+			fmt.Fprintf(stderr, "mfg debug tree: %v\n", err)
 			return 1
 		}
 	}
@@ -155,7 +155,7 @@ func debugTree(args []string, stdout, stderr io.Writer) int {
 		return nil
 	})
 	if err != nil {
-		fmt.Fprintf(stderr, "mfgraph debug tree: %v\n", err)
+		fmt.Fprintf(stderr, "mfg debug tree: %v\n", err)
 		return 1
 	}
 	fmt.Fprintf(stdout, "files %d  distinct nodes %d\n", len(files), len(nodes))

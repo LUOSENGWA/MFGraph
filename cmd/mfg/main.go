@@ -1,4 +1,4 @@
-// Command mfgraph is the MFGraph command-line tool: a thin client of the
+// Command mfg is the MFGraph command-line tool: a thin client of the
 // REST API, and offline tools for the content format.
 //
 // The client commands only call the API; every rule is the server's. They
@@ -49,7 +49,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	switch args[0] {
 	case "version", "-version", "--version":
-		fmt.Fprintf(stdout, "mfgraph %s\n", version)
+		fmt.Fprintf(stdout, "mfg %s\n", version)
 		return 0
 	case "help", "-h", "-help", "--help":
 		usage(stdout)
@@ -62,13 +62,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return runClient(context.Background(), c.name, args[1:], getenv, stdout, stderr)
 		}
 	}
-	fmt.Fprintf(stderr, "mfgraph: unknown command %q\n\n", args[0])
+	fmt.Fprintf(stderr, "mfg: unknown command %q\n\n", args[0])
 	usage(stderr)
 	return 2
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintln(w, "Usage: mfgraph <command> [arguments]")
+	fmt.Fprintln(w, "Usage: mfg <command> [arguments]")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Client commands (MFGRAPH_URL, MFGRAPH_TOKEN, MFGRAPH_API_PREFIX; flags --url, --token, --prefix, --json):")
 	for _, c := range clientCommands {

@@ -199,7 +199,7 @@ Check it yourself (three commands; needs Go, Python 3 and `shasum`):
 
 ```bash
 d=$(mktemp -d) && python3 scripts/vectors.py materialize nested "$d/in"
-go run ./cmd/mfgraph debug tree "$d/in" --out "$d/nodes"   # last line: root sha256:99f1d781…; compare with tree.json
+go run ./cmd/mfg debug tree "$d/in" --out "$d/nodes"   # last line: root sha256:99f1d781…; compare with tree.json
 (cd "$d/nodes" && for f in *.json; do echo "${f%.json}  $f"; done | shasum -a 256 -c -)
 ```
 

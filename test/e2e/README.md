@@ -1,6 +1,6 @@
 # End-to-end acceptance tests
 
-Black-box tests for the first core slice. `TestMain` builds `mfgraph-server`,
+Black-box tests for the first core slice. `TestMain` builds `mfgraph-server` and `mfg`,
 and each test starts it as a separate process with its own configuration,
 talks to it over HTTP only, and stops it with SIGTERM.
 
@@ -30,7 +30,7 @@ MFGRAPH_E2E_DB_DSN='root:mfgraph@tcp(127.0.0.1:3306)/' make test-e2e   # any DSN
 | `TestCrossWorkspaceIsNotFound` | the token of workspace A reading a snapshot of workspace B → 404 |
 | `TestModeKeptWhenOmitted` | replacing a 493 file without `mode` keeps 493; new files get 420; an explicit `mode` wins |
 
-A further test, `TestCLISmoke`, runs every subcommand of the `mfgraph`
+A further test, `TestCLISmoke`, runs every subcommand of the `mfg`
 command-line client against the server.
 
 The `TestModuleMode*` tests run the same binary in [module mode](../../docs/module-mode.md):

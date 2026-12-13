@@ -80,7 +80,7 @@ workflow (外部，可选)
 需要 Go（版本见 `go.mod`）、`make` 和 Docker（用于 MySQL）。
 
 ```bash
-make build                      # ./bin/mfgraph-server 与 ./bin/mfgraph
+make build                      # ./bin/mfgraph-server 与 ./bin/mfg
 make dev-db-up                  # MySQL 8.0，127.0.0.1:3306（一次性开发凭据）
 export MFGRAPH_DB_DSN='root:mfgraph@tcp(127.0.0.1:3306)/mfgraph'
 ./bin/mfgraph-server migrate    # 建表
@@ -88,23 +88,25 @@ mkdir -p data/objects
 MFGRAPH_STORAGE_ROOT=data/objects MFGRAPH_AUTH_TOKENS='dev-token-change-me-0000=alice' ./bin/mfgraph-server
 ```
 
+命令行客户端是 `./bin/mfg`；0.2.0 起旧 `mfgraph` 命令移除（不保留别名），服务端仍是 `mfgraph-server`。
+
 服务监听 `127.0.0.1:8094`（`make run` 做同样的事）。在另一个终端里：
 
 ```bash
 export MFGRAPH_TOKEN=dev-token-change-me-0000       # MFGRAPH_URL 默认为 http://127.0.0.1:8094
-P=$(./bin/mfgraph project create demo)
-WS=$(./bin/mfgraph workspace create "$P")         # <workspace_id> TAB main_branch=<branch_id>
+P=$(./bin/mfg project create demo)
+WS=$(./bin/mfg workspace create "$P")         # <workspace_id> TAB main_branch=<branch_id>
 W=${WS%%$'\t'*}; B=${WS##*=}
 echo 'hello' > hello.txt && echo 'draft' > plan.md
-S1=$(./bin/mfgraph commit "$W" -m 'first' hello.txt=hello.txt docs/plan.md=plan.md)
+S1=$(./bin/mfg commit "$W" -m 'first' hello.txt=hello.txt docs/plan.md=plan.md)
 echo 'final' > plan.md
-S2=$(./bin/mfgraph commit "$W" -m 'second' docs/plan.md=plan.md)
-./bin/mfgraph log "$W"                  # 两个快照，新的在前
-./bin/mfgraph ls "$S2" docs             # 列出快照中的一个目录
-./bin/mfgraph cat "$S1" docs/plan.md    # draft
-./bin/mfgraph diff "$S2"                # modified docs/plan.md
-S3=$(./bin/mfgraph restore "$S1" --branch "$B")   # 生成一个树等于 S1 的新快照
-./bin/mfgraph cat "$S3" docs/plan.md    # 又是 draft
+S2=$(./bin/mfg commit "$W" -m 'second' docs/plan.md=plan.md)
+./bin/mfg log "$W"                  # 两个快照，新的在前
+./bin/mfg ls "$S2" docs             # 列出快照中的一个目录
+./bin/mfg cat "$S1" docs/plan.md    # draft
+./bin/mfg diff "$S2"                # modified docs/plan.md
+S3=$(./bin/mfg restore "$S1" --branch "$B")   # 生成一个树等于 S1 的新快照
+./bin/mfg cat "$S3" docs/plan.md    # 又是 draft
 ```
 
 这些操作都是普通的 REST 调用：见 [API](docs/zh-CN/api.md) 和[契约](contracts/openapi.yaml)。配置项（Unix domain socket、API 前缀、各种上限）见[部署](docs/zh-CN/deployment.md)。

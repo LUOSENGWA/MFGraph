@@ -38,7 +38,7 @@ POST   /api/v1/snapshots/{snapshot_id}/restore
 - **Downloads.** `GET .../file` returns `application/octet-stream` with `Content-Disposition: attachment` (the file name as `filename*` in UTF-8 and as an ASCII `filename` fallback), `X-Content-Type-Options: nosniff`, `ETag`, `304` for a matching `If-None-Match`, and one `Range` (206, or 416). A missing or damaged stored object gives `410 blob_missing` (`missing_in_storage`) before anything is sent.
 - **Names.** A project name and a workspace display name are free text of at most 255 bytes (UTF-8) without control characters, noncharacters, bidi controls or invisible characters (the disallowed list of the path rules); a project name must not be empty or only white space. Otherwise `400 invalid_request`.
 - **JSON bodies.** Every POST sends `Content-Type: application/json` (no parameter but `charset=utf-8`; otherwise `415`, code `invalid_request`, `details.reason` = `unsupported_content_type`), and its body is a single JSON value: anything but white space after it gives `400 invalid_request`.
-- **Command line.** `mfgraph` is a thin client of these endpoints: `project create`, `workspace create`, `upload`, `commit`, `log`, `ls`, `cat`, `diff`, `restore` (`mfgraph help`). It reads `MFGRAPH_URL` (`http://host:port` or `unix:<socket>`), `MFGRAPH_TOKEN` and `MFGRAPH_API_PREFIX` and prints the server's error responses as received.
+- **Command line.** `mfg` is a thin client of these endpoints: `project create`, `workspace create`, `upload`, `commit`, `log`, `ls`, `cat`, `diff`, `restore` (`mfg help`). It reads `MFGRAPH_URL` (`http://host:port` or `unix:<socket>`), `MFGRAPH_TOKEN` and `MFGRAPH_API_PREFIX` and prints the server's error responses as received.
 
 ## Workspace / project tree
 

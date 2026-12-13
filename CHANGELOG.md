@@ -4,6 +4,10 @@ All notable changes will be documented here.
 
 ## [Unreleased]
 
+### CLI: the command is now `mfg`
+
+- The command-line tool is built as `bin/mfg` and installed as `mfg`; the source moved to `cmd/mfg`. There is no `mfgraph` command or alias (a deliberate 0.2.0 breaking change). The server remains `mfgraph-server`; the repository, module and `MFGRAPH_*` environment variables are unchanged. `mfg version`, `mfg help` and every usage/error string use the new name.
+
 ### M1.0a module: the same binary as a module of a host platform
 
 - `MFGRAPH_MODE=module` runs the server as a module process: a Unix domain socket only, `--config FILE` (KEY=VALUE, no expansion) and `--socket PATH` before or after the command, the host's variable names (`MODULE_ID`, `MODULE_SOCKET`, `MODULE_INTERNAL_TOKEN`, `MFGRAPH_DSN`, `MFGRAPH_OPS_DSN`, `MFGRAPH_DATA_DIR`, `MFGRAPH_ROUTE_PREFIX`, ...) as aliases of the existing ones, and refusals at start for missing or contradictory settings. See [module mode](docs/module-mode.md).
@@ -54,7 +58,7 @@ All notable changes will be documented here.
 ### M0: contracts and code skeleton
 
 - Content format version 1 specified in `docs/spec/content-format.md` (English and Chinese): whole-file SHA-256 content identity, path grammar, canonical tree nodes (`dir`, `dir_page`, `dir_index`) with fixed split thresholds, storage keys.
-- Reference implementation of the formats (`internal/contenthash`, `internal/pathx`, `internal/tree`, `internal/storagekey`) with test vectors in `testdata/vectors`, checked against an independent Python implementation and `shasum`; `mfgraph debug hash|tree` for inspecting trees.
+- Reference implementation of the formats (`internal/contenthash`, `internal/pathx`, `internal/tree`, `internal/storagekey`) with test vectors in `testdata/vectors`, checked against an independent Python implementation and `shasum`; `mfg debug hash|tree` for inspecting trees.
 - MySQL migrations for the first core slice and a checksum-pinned migration runner (`mfgraph-server migrate`).
 - OpenAPI 3.0.3 contract of the first core slice (`contracts/openapi.yaml`), generated server code, flat error envelope, request IDs and static bearer tokens; business endpoints answer `501 not_implemented`.
 - Core ports with in-memory implementations, end-to-end acceptance tests (expected to fail until the first core slice), CI workflow and a dependency license check.
