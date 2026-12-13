@@ -195,17 +195,17 @@ func (s *Service) Commit(ctx context.Context, p ports.Principal, workspaceID str
 				changes[i].Size = blobs[changes[i].Hash].Size
 			}
 		}
-		res, err := tree.Apply(ctx, s.getter(ws.ID), head.root, changes)
+		res, err := tree.Apply(ctx, s.getter(ws), head.root, changes)
 		if err != nil {
 			return CommitResult{}, treeError(err)
 		}
 		if res.Root == head.root {
 			return CommitResult{}, invalidReason(ReasonNoChanges, "the changes do not change the tree")
 		}
-		if err := s.putNodes(ctx, ws.ID, res.Nodes); err != nil {
+		if err := s.putNodes(ctx, ws, res.Nodes); err != nil {
 			return CommitResult{}, err
 		}
-		packs, err := layout.SmallPacks(ctx, s.d.Objects, s.d.IDs.NewID, ws.StoragePrefix, s.cfg.SmallFileBytes, s.cfg.PackBytes, blobs)
+		packs, err := layout.SmallPacks(ctx, s.backend(ws).Objects, s.d.IDs.NewID, ws.StoragePrefix, s.cfg.SmallFileBytes, s.cfg.PackBytes, blobs)
 		if err != nil {
 			if layout.Missing(err) {
 				return CommitResult{}, blobMissing(ReasonMissingInStorage, "invalid staged content", nil)
@@ -256,7 +256,7 @@ func blobMissing(reason, message string, hashes []string) *Error {
 }
 
 func (s *Service) source(ws ports.Workspace) layout.Source {
-	return layout.Source{DB: s.d.Store, Objects: s.d.Objects, Prefix: ws.StoragePrefix, Logger: s.d.Logger}
+	return layout.Source{DB: s.d.Store, Objects: s.backend(ws).Objects, Prefix: ws.StoragePrefix, Logger: s.d.Logger}
 }
 
 // treeError maps the errors of tree.Apply and tree.Graft.
@@ -275,14 +275,14 @@ func treeError(err error) error {
 }
 
 // putNodes stores the new tree nodes before the database refers to them.
-func (s *Service) putNodes(ctx context.Context, workspaceID string, nodes map[contenthash.Hash][]byte) error {
+func (s *Service) putNodes(ctx context.Context, ws ports.Workspace, nodes map[contenthash.Hash][]byte) error {
 	hs := make([]contenthash.Hash, 0, len(nodes))
 	for h := range nodes {
 		hs = append(hs, h)
 	}
 	sort.Slice(hs, func(i, j int) bool { return hs[i].Hex() < hs[j].Hex() })
 	for _, h := range hs {
-		if err := s.d.Trees.Put(ctx, workspaceID, h, nodes[h]); err != nil {
+		if err := s.backend(ws).Trees.Put(ctx, ws.ID, h, nodes[h]); err != nil {
 			return mapErr(err, "tree node")
 		}
 	}
@@ -455,7 +455,7 @@ func (s *Service) Restore(ctx context.Context, p ports.Principal, snapshotID str
 			r.root = target.RootTreeHash
 			r.counts = &tree.Stats{Files: target.EntryCount, Bytes: target.TotalBytes}
 		} else {
-			g := s.getter(ws.ID)
+			g := s.getter(ws)
 			var res tree.Result
 			e, segs, err := tree.LookupPath(ctx, g, target.RootTreeHash, raw, nfc)
 			switch {
@@ -472,7 +472,7 @@ func (s *Service) Restore(ctx context.Context, p ports.Principal, snapshotID str
 			if err != nil {
 				return CommitResult{}, treeError(err)
 			}
-			if err := s.putNodes(ctx, ws.ID, res.Nodes); err != nil {
+			if err := s.putNodes(ctx, ws, res.Nodes); err != nil {
 				return CommitResult{}, err
 			}
 			r.root, r.delta = res.Root, res.Delta

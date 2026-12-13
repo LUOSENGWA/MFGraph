@@ -104,7 +104,7 @@ func (s *Service) ListTree(ctx context.Context, p ports.Principal, snapshotID, d
 	if err != nil {
 		return TreeListing{}, err
 	}
-	g := s.getter(ws.ID)
+	g := s.getter(ws)
 	e, segs := tree.Entry{Type: tree.TypeDir, Hash: snap.RootTreeHash}, []string(nil)
 	if dir != "" {
 		if e, segs, err = tree.LookupPath(ctx, g, snap.RootTreeHash, raw, nfc); err != nil {
@@ -183,7 +183,7 @@ func (s *Service) GetFile(ctx context.Context, p ports.Principal, snapshotID, pa
 	if err != nil {
 		return nil, err
 	}
-	e, segs, err := tree.LookupPath(ctx, s.getter(ws.ID), snap.RootTreeHash, raw, nfc)
+	e, segs, err := tree.LookupPath(ctx, s.getter(ws), snap.RootTreeHash, raw, nfc)
 	if err != nil {
 		if errors.Is(err, tree.ErrPathNotFound) {
 			return nil, notFound("path")
@@ -252,7 +252,7 @@ func (s *Service) Diff(ctx context.Context, p ports.Principal, snapshotID, baseI
 		}
 		baseRoot = b.RootTreeHash
 	}
-	items, more, err := tree.Diff(ctx, s.getter(ws.ID), baseRoot, target.RootTreeHash, after, limit)
+	items, more, err := tree.Diff(ctx, s.getter(ws), baseRoot, target.RootTreeHash, after, limit)
 	if err != nil {
 		return DiffResult{}, mapErr(err, "tree node")
 	}

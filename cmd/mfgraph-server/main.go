@@ -49,7 +49,7 @@ import (
 	"github.com/LUOSENGWA/MFGraph/internal/actorref"
 	"github.com/LUOSENGWA/MFGraph/internal/api"
 	"github.com/LUOSENGWA/MFGraph/internal/authz"
-	"github.com/LUOSENGWA/MFGraph/internal/blob/posix"
+
 	"github.com/LUOSENGWA/MFGraph/internal/config"
 	"github.com/LUOSENGWA/MFGraph/internal/core"
 	"github.com/LUOSENGWA/MFGraph/internal/ids"
@@ -358,7 +358,7 @@ func serve(ctx context.Context, cfg config.Config, ln net.Listener, logger *slog
 				return err
 			}
 		}
-		objects, err := posix.New(cfg.StorageRoot, logger)
+		backends, primary, err := openStorage(cfg, logger)
 		if err != nil {
 			return err
 		}
@@ -367,12 +367,19 @@ func serve(ctx context.Context, cfg config.Config, ln net.Listener, logger *slog
 			w, err := store.GetWorkspace(ctx, nil, ws)
 			return w.StoragePrefix, err
 		}, 10_000)
-		trees, err := treestore.New(objects, prefixes)
-		if err != nil {
-			return err
-		}
-		deps := core.Deps{Store: store, Objects: objects, Trees: trees, Authz: authz.ProjectOwner{}, Clock: ports.ClockFunc(time.Now),
+		deps := core.Deps{Store: store, OtherBackends: make(map[string]core.Backend), Authz: authz.ProjectOwner{}, Clock: ports.ClockFunc(time.Now),
 			IDs: ids.NewGenerator(), Logger: logger}
+		for id, backend := range backends {
+			trees, err := treestore.New(backend, prefixes)
+			if err != nil {
+				return err
+			}
+			if id == primary {
+				deps.Objects, deps.Trees = backend, trees
+			} else {
+				deps.OtherBackends[id] = core.Backend{Objects: backend, Trees: trees}
+			}
+		}
 		schema := newSchemaCheck(cfg, db, logger)
 		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		if err := schema.check(cctx); err != nil && !errors.As(err, new(*api.CheckError)) {
@@ -385,7 +392,14 @@ func serve(ctx context.Context, cfg config.Config, ln net.Listener, logger *slog
 			}
 			return schema.check(ctx)
 		}
-		readiness[1].Check = objects.Check
+		readiness[1].Check = func(ctx context.Context) error {
+			for _, backend := range backends {
+				if err := backend.Check(ctx); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
 		if cfg.Module() {
 			deps.Authz = authz.ProjectScope{}
 			ops, sink, err := hostOutbox(cfg)
@@ -409,7 +423,7 @@ func serve(ctx context.Context, cfg config.Config, ln net.Listener, logger *slog
 			readiness = append(readiness, api.ReadinessCheck{Name: "outbox", Code: api.CodeDBUnavailable, Required: true,
 				Check: fwd.CheckSink})
 		}
-		svc, err = core.New(core.Config{TenantID: cfg.TenantID, MaxUploadBytes: cfg.MaxUploadBytes,
+		svc, err = core.New(core.Config{TenantID: cfg.TenantID, StorageBackendID: primary, MaxUploadBytes: cfg.MaxUploadBytes,
 			SmallFileBytes: cfg.SmallFileBytes, PackBytes: cfg.PackBytes, MaxCommitChanges: cfg.MaxCommitChanges, IdempotencyLease: cfg.IdempotencyLease, HostOwnsProjects: cfg.Module()}, deps)
 		if err != nil {
 			return err

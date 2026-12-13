@@ -205,3 +205,23 @@ func TestSmallFileConfiguration(t *testing.T) {
 		t.Fatal("packing overrides", err)
 	}
 }
+
+func TestS3Settings(t *testing.T) {
+	opts := map[string]string{config.EnvBlobBackend: "s3", config.EnvS3Endpoint: "http://localhost:9000", config.EnvS3Bucket: "dev", config.EnvAWSRegion: "us-east-1", config.EnvAWSAccessKey: "local", config.EnvAWSSecretKey: "local-test", config.EnvDBDSN: "u:p@tcp(127.0.0.1:3306)/x"}
+	cfg, err := config.Load(env(opts))
+	if err != nil || cfg.CheckServe() != nil {
+		t.Fatal("S3 standalone", err, cfg.CheckServe())
+	}
+	for _, k := range []string{config.EnvAWSRegion, config.EnvAWSSecretKey, config.EnvS3Bucket, config.EnvS3Endpoint, config.EnvAWSAccessKey} {
+		val := opts[k]
+		delete(opts, k)
+		c, err := config.Load(env(opts))
+		if err == nil {
+			err = c.CheckServe()
+		}
+		if err == nil || strings.Contains(err.Error(), "local-test") {
+			t.Fatalf("missing %s", k)
+		}
+		opts[k] = val
+	}
+}
