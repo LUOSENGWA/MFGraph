@@ -129,3 +129,19 @@ func (h *handlers) ListUploads(ctx context.Context, req gen.ListUploadsRequestOb
 	}
 	return gen.ListUploads200JSONResponse(out), nil
 }
+
+func (h *handlers) GetWorkspaceUsage(ctx context.Context, req gen.GetWorkspaceUsageRequestObject) (gen.GetWorkspaceUsageResponseObject, error) {
+	svc, p, err := h.service(ctx)
+	if err != nil {
+		return nil, err
+	}
+	u, err := svc.WorkspaceUsage(ctx, p, req.WorkspaceId)
+	if err != nil {
+		return nil, err
+	}
+	out := gen.GetWorkspaceUsage200JSONResponse{WorkspaceId: req.WorkspaceId, UsedBytes: u.Used, ReservedBytes: u.Reserved}
+	if p.Quota.Limited {
+		out.QuotaBytes = &p.Quota.Bytes
+	}
+	return out, nil
+}

@@ -694,7 +694,7 @@ paths:
         with the same parameters, body, responses and errors, under a path
         that starts with `/objects/`. A proxy in front of the server can give
         uploads their own body size and time limits by path prefix: embedded
-        in a host platform, the host allows 1 GiB and 600 s only below
+        in a host platform, the proxy can allow 10 GiB and 3600 s only below
         `{prefix}/objects/` and `{prefix}/uploads/`, while other paths keep
         its default limit (8 MiB), which also applies to the other upload
         path there. Resumable sessions use `{prefix}/uploads/`.
@@ -1137,6 +1137,37 @@ paths:
           $ref: '#/components/responses/UnsupportedMediaType'
         default:
           $ref: '#/components/responses/Error'
+  /api/v1/workspaces/{workspace_id}/usage:
+    get:
+      operationId: getWorkspaceUsage
+      summary: Read storage usage and the current workspace limit
+      description: |
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/WorkspaceId'
+      responses:
+        '200':
+          description: Read storage usage and the current workspace limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceUsage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        default:
+          $ref: '#/components/responses/Error'
 components:
   securitySchemes:
     bearerAuth:
@@ -1488,6 +1519,21 @@ components:
           $ref: '#/components/schemas/Hash'
         staged:
           type: boolean
+    WorkspaceUsage:
+      type: object
+      required: [workspace_id, used_bytes, reserved_bytes]
+      properties:
+        workspace_id:
+          $ref: '#/components/schemas/ULID'
+        used_bytes:
+          type: integer
+          format: int64
+        reserved_bytes:
+          type: integer
+          format: int64
+        quota_bytes:
+          type: integer
+          format: int64
     ULID:
       type: string
       description: ULID, 26 uppercase Crockford base32 characters.

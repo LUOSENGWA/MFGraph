@@ -888,6 +888,18 @@ type Workspace struct {
 	WorkspaceType string `json:"workspace_type"`
 }
 
+// WorkspaceUsage defines model for WorkspaceUsage.
+type WorkspaceUsage struct {
+	QuotaBytes    *int64 `json:"quota_bytes,omitempty"`
+	ReservedBytes int64  `json:"reserved_bytes"`
+	UsedBytes     int64  `json:"used_bytes"`
+
+	// WorkspaceId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	WorkspaceId ULID `json:"workspace_id"`
+}
+
 // Cursor defines model for Cursor.
 type Cursor = string
 
@@ -1140,6 +1152,12 @@ type InitUploadParams struct {
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
+// GetWorkspaceUsageParams defines parameters for GetWorkspaceUsage.
+type GetWorkspaceUsageParams struct {
+	// XRequestId Client request ID; reused when valid, otherwise replaced.
+	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
+}
+
 // GetHealthzParams defines parameters for GetHealthz.
 type GetHealthzParams struct {
 	// XRequestId Client request ID; reused when valid, otherwise replaced.
@@ -1238,6 +1256,9 @@ type ServerInterface interface {
 	// InitUpload Start a resumable upload
 	// (POST /api/v1/workspaces/{workspace_id}/uploads)
 	InitUpload(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params InitUploadParams)
+	// GetWorkspaceUsage Read storage usage and the current workspace limit
+	// (GET /api/v1/workspaces/{workspace_id}/usage)
+	GetWorkspaceUsage(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params GetWorkspaceUsageParams)
 	// GetHealthz Liveness probe
 	// (GET /healthz)
 	GetHealthz(w http.ResponseWriter, r *http.Request, params GetHealthzParams)
@@ -2691,6 +2712,56 @@ func (siw *ServerInterfaceWrapper) InitUpload(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// GetWorkspaceUsage operation middleware
+func (siw *ServerInterfaceWrapper) GetWorkspaceUsage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspace_id" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspace_id", r.PathValue("workspace_id"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspace_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetWorkspaceUsageParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWorkspaceUsage(w, r, workspaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetHealthz operation middleware
 func (siw *ServerInterfaceWrapper) GetHealthz(w http.ResponseWriter, r *http.Request) {
 
@@ -2916,6 +2987,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/snapshots/{snapshot_id}/file", wrapper.GetSnapshotFile)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/snapshots/{snapshot_id}/diff", wrapper.GetSnapshotDiff)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/snapshots/{snapshot_id}/restore", wrapper.RestoreSnapshot)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/workspaces/{workspace_id}/usage", wrapper.GetWorkspaceUsage)
 
 	return m
 }
@@ -5520,6 +5592,130 @@ func (response InitUploaddefaultJSONResponse) VisitInitUploadResponse(w http.Res
 	return err
 }
 
+type GetWorkspaceUsageRequestObject struct {
+	WorkspaceId WorkspaceId `json:"workspace_id"`
+	Params      GetWorkspaceUsageParams
+}
+
+type GetWorkspaceUsageResponseObject interface {
+	VisitGetWorkspaceUsageResponse(w http.ResponseWriter) error
+}
+
+type GetWorkspaceUsage200JSONResponse WorkspaceUsage
+
+func (response GetWorkspaceUsage200JSONResponse) VisitGetWorkspaceUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkspaceUsage400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response GetWorkspaceUsage400JSONResponse) VisitGetWorkspaceUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkspaceUsage401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response GetWorkspaceUsage401JSONResponse) VisitGetWorkspaceUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkspaceUsage403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetWorkspaceUsage403JSONResponse) VisitGetWorkspaceUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkspaceUsage404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetWorkspaceUsage404JSONResponse) VisitGetWorkspaceUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkspaceUsage409JSONResponse struct{ ConflictJSONResponse }
+
+func (response GetWorkspaceUsage409JSONResponse) VisitGetWorkspaceUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkspaceUsage410JSONResponse struct{ GoneJSONResponse }
+
+func (response GetWorkspaceUsage410JSONResponse) VisitGetWorkspaceUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkspaceUsagedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetWorkspaceUsagedefaultJSONResponse) VisitGetWorkspaceUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetHealthzRequestObject struct {
 	Params GetHealthzParams
 }
@@ -5677,6 +5873,9 @@ type StrictServerInterface interface {
 	// InitUpload Start a resumable upload
 	// (POST /api/v1/workspaces/{workspace_id}/uploads)
 	InitUpload(ctx context.Context, request InitUploadRequestObject) (InitUploadResponseObject, error)
+	// GetWorkspaceUsage Read storage usage and the current workspace limit
+	// (GET /api/v1/workspaces/{workspace_id}/usage)
+	GetWorkspaceUsage(ctx context.Context, request GetWorkspaceUsageRequestObject) (GetWorkspaceUsageResponseObject, error)
 	// GetHealthz Liveness probe
 	// (GET /healthz)
 	GetHealthz(ctx context.Context, request GetHealthzRequestObject) (GetHealthzResponseObject, error)
@@ -6337,6 +6536,33 @@ func (sh *strictHandler) InitUpload(w http.ResponseWriter, r *http.Request, work
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(InitUploadResponseObject); ok {
 		if err := validResponse.VisitInitUploadResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetWorkspaceUsage operation middleware
+func (sh *strictHandler) GetWorkspaceUsage(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params GetWorkspaceUsageParams) {
+	var request GetWorkspaceUsageRequestObject
+
+	request.WorkspaceId = workspaceId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetWorkspaceUsage(ctx, request.(GetWorkspaceUsageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetWorkspaceUsage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetWorkspaceUsageResponseObject); ok {
+		if err := validResponse.VisitGetWorkspaceUsageResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -1355,4 +1355,13 @@ func TestModuleQuotaIsolation(t *testing.T) {
 		}
 	}
 	s.upload(c, b, "unlimited")
+	var ledger struct {
+		Used  int64 `json:"used_bytes"`
+		Limit int64 `json:"quota_bytes"`
+	}
+	r := s.do(c, "GET", modBase+"/workspaces/"+a+"/usage", nil, map[string]string{modPrefix + "MFGraph-Quota-Bytes": "3"})
+	s.expect(r, "usage", 200, &ledger)
+	if ledger.Used != 3 || ledger.Limit != 3 {
+		t.Fatal(ledger)
+	}
 }

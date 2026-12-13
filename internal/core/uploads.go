@@ -227,16 +227,18 @@ func (s *Service) ListUploads(ctx context.Context, p ports.Principal, ws string,
 	if err != nil {
 		return nil, "", err
 	}
-	if pg.Cursor != "" && !isULID(pg.Cursor) {
+	scope := cursorScope('u', ws, p.ActorType+"\x00"+p.Ref)
+	after, err := scope.position(pg.Cursor)
+	if err != nil || after != "" && !isULID(after) {
 		return nil, "", invalidCursor()
 	}
-	ids, err := s.d.Store.ActiveUploadIDs(ctx, ws, p.Ref, p.ActorType, pg.Cursor, s.nowUs(), limit+1)
+	ids, err := s.d.Store.ActiveUploadIDs(ctx, ws, p.Ref, p.ActorType, after, s.nowUs(), limit+1)
 	if err != nil {
 		return nil, "", mapErr(err, "upload")
 	}
 	next := ""
 	if len(ids) > limit {
-		next = ids[limit-1]
+		next = scope.encode(ids[limit-1])
 		ids = ids[:limit]
 	}
 	var out []ports.Upload
@@ -517,4 +519,15 @@ func verifyManifest(u ports.Upload, want, stored []ports.Part) error {
 		}
 	}
 	return nil
+}
+
+func (s *Service) WorkspaceUsage(ctx context.Context, p ports.Principal, ws string) (ports.Usage, error) {
+	if _, _, err := s.access(ctx, p, ws, ports.ActionWorkspaceRead); err != nil {
+		return ports.Usage{}, err
+	}
+	u, err := s.d.Store.GetUsage(ctx, nil, ws)
+	if err != nil {
+		return u, ledgerError(err)
+	}
+	return u, nil
 }

@@ -96,7 +96,7 @@ type ClientInterface interface {
 	// with the same parameters, body, responses and errors, under a path
 	// that starts with `/objects/`. A proxy in front of the server can give
 	// uploads their own body size and time limits by path prefix: embedded
-	// in a host platform, the host allows 1 GiB and 600 s only below
+	// in a host platform, the proxy can allow 10 GiB and 3600 s only below
 	// `{prefix}/objects/` and `{prefix}/uploads/`, while other paths keep
 	// its default limit (8 MiB), which also applies to the other upload
 	// path there. Resumable sessions use `{prefix}/uploads/`.
@@ -554,6 +554,14 @@ type ClientInterface interface {
 	// Corresponds with POST /api/v1/workspaces/{workspace_id}/uploads (the `InitUpload` operationId).
 	InitUpload(ctx context.Context, workspaceId WorkspaceId, params *InitUploadParams, body InitUploadJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetWorkspaceUsage Read storage usage and the current workspace limit
+	//
+	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
+	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	//
+	// Corresponds with GET /api/v1/workspaces/{workspace_id}/usage (the `GetWorkspaceUsage` operationId).
+	GetWorkspaceUsage(ctx context.Context, workspaceId WorkspaceId, params *GetWorkspaceUsageParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetHealthz Liveness probe
 	//
 	// Corresponds with GET /healthz (the `GetHealthz` operationId).
@@ -580,7 +588,7 @@ type ClientInterface interface {
 // with the same parameters, body, responses and errors, under a path
 // that starts with `/objects/`. A proxy in front of the server can give
 // uploads their own body size and time limits by path prefix: embedded
-// in a host platform, the host allows 1 GiB and 600 s only below
+// in a host platform, the proxy can allow 10 GiB and 3600 s only below
 // `{prefix}/objects/` and `{prefix}/uploads/`, while other paths keep
 // its default limit (8 MiB), which also applies to the other upload
 // path there. Resumable sessions use `{prefix}/uploads/`.
@@ -1308,6 +1316,24 @@ func (c *Client) InitUploadWithBody(ctx context.Context, workspaceId WorkspaceId
 // Corresponds with POST /api/v1/workspaces/{workspace_id}/uploads (the `InitUpload` operationId).
 func (c *Client) InitUpload(ctx context.Context, workspaceId WorkspaceId, params *InitUploadParams, body InitUploadJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewInitUploadRequest(c.Server, workspaceId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetWorkspaceUsage Read storage usage and the current workspace limit
+//
+// Errors: invalid_request, unauthenticated, capability_denied, not_found,
+// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+//
+// Corresponds with GET /api/v1/workspaces/{workspace_id}/usage (the `GetWorkspaceUsage` operationId).
+func (c *Client) GetWorkspaceUsage(ctx context.Context, workspaceId WorkspaceId, params *GetWorkspaceUsageParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetWorkspaceUsageRequest(c.Server, workspaceId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -2867,6 +2893,55 @@ func NewInitUploadRequestWithBody(server string, workspaceId WorkspaceId, params
 	return req, nil
 }
 
+// NewGetWorkspaceUsageRequest constructs an http.Request for the GetWorkspaceUsage method
+func NewGetWorkspaceUsageRequest(server string, workspaceId WorkspaceId, params *GetWorkspaceUsageParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "workspace_id", workspaceId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/workspaces/%s/usage", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XRequestId != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Request-Id", *params.XRequestId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Request-Id", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
 // NewGetHealthzRequest constructs an http.Request for the GetHealthz method
 func NewGetHealthzRequest(server string, params *GetHealthzParams) (*http.Request, error) {
 	var err error
@@ -3001,7 +3076,7 @@ type ClientWithResponsesInterface interface {
 	// with the same parameters, body, responses and errors, under a path
 	// that starts with `/objects/`. A proxy in front of the server can give
 	// uploads their own body size and time limits by path prefix: embedded
-	// in a host platform, the host allows 1 GiB and 600 s only below
+	// in a host platform, the proxy can allow 10 GiB and 3600 s only below
 	// `{prefix}/objects/` and `{prefix}/uploads/`, while other paths keep
 	// its default limit (8 MiB), which also applies to the other upload
 	// path there. Resumable sessions use `{prefix}/uploads/`.
@@ -3480,6 +3555,16 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /api/v1/workspaces/{workspace_id}/uploads (the `InitUpload` operationId).
 	InitUploadWithResponse(ctx context.Context, workspaceId WorkspaceId, params *InitUploadParams, body InitUploadJSONRequestBody, reqEditors ...RequestEditorFn) (*InitUploadResponse, error)
+
+	// GetWorkspaceUsageWithResponse Read storage usage and the current workspace limit
+	//
+	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
+	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/workspaces/{workspace_id}/usage (the `GetWorkspaceUsage` operationId).
+	GetWorkspaceUsageWithResponse(ctx context.Context, workspaceId WorkspaceId, params *GetWorkspaceUsageParams, reqEditors ...RequestEditorFn) (*GetWorkspaceUsageResponse, error)
 
 	// GetHealthzWithResponse Liveness probe
 	//
@@ -5339,6 +5424,96 @@ func (r InitUploadResponse) ContentType() string {
 	return ""
 }
 
+type GetWorkspaceUsageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkspaceUsage
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthenticated
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Forbidden
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Conflict
+	// JSON410 the response for an HTTP 410 `application/json` response
+	JSON410 *Gone
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetWorkspaceUsageResponse) GetJSON200() *WorkspaceUsage {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetWorkspaceUsageResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetWorkspaceUsageResponse) GetJSON401() *Unauthenticated {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetWorkspaceUsageResponse) GetJSON403() *Forbidden {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetWorkspaceUsageResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r GetWorkspaceUsageResponse) GetJSON409() *Conflict {
+	return r.JSON409
+}
+
+// GetJSON410 returns the response for an HTTP 410 `application/json` response
+func (r GetWorkspaceUsageResponse) GetJSON410() *Gone {
+	return r.JSON410
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetWorkspaceUsageResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetWorkspaceUsageResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetWorkspaceUsageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetWorkspaceUsageResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetWorkspaceUsageResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetHealthzResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -5448,7 +5623,7 @@ func (r GetReadyzResponse) ContentType() string {
 // with the same parameters, body, responses and errors, under a path
 // that starts with `/objects/`. A proxy in front of the server can give
 // uploads their own body size and time limits by path prefix: embedded
-// in a host platform, the host allows 1 GiB and 600 s only below
+// in a host platform, the proxy can allow 10 GiB and 3600 s only below
 // `{prefix}/objects/` and `{prefix}/uploads/`, while other paths keep
 // its default limit (8 MiB), which also applies to the other upload
 // path there. Resumable sessions use `{prefix}/uploads/`.
@@ -6094,6 +6269,22 @@ func (c *ClientWithResponses) InitUploadWithResponse(ctx context.Context, worksp
 		return nil, err
 	}
 	return ParseInitUploadResponse(rsp)
+}
+
+// GetWorkspaceUsageWithResponse Read storage usage and the current workspace limit
+//
+// Errors: invalid_request, unauthenticated, capability_denied, not_found,
+// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/workspaces/{workspace_id}/usage (the `GetWorkspaceUsage` operationId).
+func (c *ClientWithResponses) GetWorkspaceUsageWithResponse(ctx context.Context, workspaceId WorkspaceId, params *GetWorkspaceUsageParams, reqEditors ...RequestEditorFn) (*GetWorkspaceUsageResponse, error) {
+	rsp, err := c.GetWorkspaceUsage(ctx, workspaceId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetWorkspaceUsageResponse(rsp)
 }
 
 // GetHealthzWithResponse Liveness probe
@@ -7709,6 +7900,81 @@ func ParseInitUploadResponse(rsp *http.Response) (*InitUploadResponse, error) {
 			return nil, err
 		}
 		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetWorkspaceUsageResponse parses an HTTP response from a GetWorkspaceUsageWithResponse call
+func ParseGetWorkspaceUsageResponse(rsp *http.Response) (*GetWorkspaceUsageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetWorkspaceUsageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkspaceUsage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthenticated
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 410:
+		var dest Gone
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON410 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
