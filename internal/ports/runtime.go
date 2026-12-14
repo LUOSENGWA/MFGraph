@@ -19,24 +19,26 @@ func (f ClockFunc) Now() time.Time { return f() }
 
 // Both deployment forms use the event catalog in docs/events.md.
 const (
-	EventWorkspaceCreated = "mfgraph.workspace_created"
-	EventBranchCreated    = "mfgraph.branch_created"
-	EventCommitCreated    = "mfgraph.commit_created"
-	EventBranchUpdated    = "mfgraph.branch_updated"
-	EventSnapshotRestored = "mfgraph.snapshot_restored"
-	EventSnapshotCreated  = "mfgraph.snapshot_created"
-	EventLockAcquired     = "mfgraph.lock_acquired"
-	EventLockReleased     = "mfgraph.lock_released"
-	EventBranchDeleted    = "mfgraph.branch_deleted"
-	EventLockExpired      = "mfgraph.lock_expired"
+	EventProjectCommitCreated    = "mfgraph.project_commit_created"
+	EventProjectRestoreCompleted = "mfgraph.project_restore_completed"
+	EventWorkspaceCreated        = "mfgraph.workspace_created"
+	EventBranchCreated           = "mfgraph.branch_created"
+	EventCommitCreated           = "mfgraph.commit_created"
+	EventBranchUpdated           = "mfgraph.branch_updated"
+	EventSnapshotRestored        = "mfgraph.snapshot_restored"
+	EventSnapshotCreated         = "mfgraph.snapshot_created"
+	EventLockAcquired            = "mfgraph.lock_acquired"
+	EventLockReleased            = "mfgraph.lock_released"
+	EventBranchDeleted           = "mfgraph.branch_deleted"
+	EventLockExpired             = "mfgraph.lock_expired"
 )
 
 // EventKinds is the registry. EmittedEventKinds lists the kinds the service emits.
 var (
 	EventKinds = []string{EventWorkspaceCreated, EventBranchCreated, EventCommitCreated, EventSnapshotRestored,
-		EventBranchUpdated, EventSnapshotCreated, EventLockAcquired, EventLockReleased, EventLockExpired, EventBranchDeleted}
+		EventBranchUpdated, EventSnapshotCreated, EventLockAcquired, EventLockReleased, EventLockExpired, EventBranchDeleted, EventProjectCommitCreated, EventProjectRestoreCompleted}
 	EmittedEventKinds = []string{EventWorkspaceCreated, EventBranchCreated, EventCommitCreated, EventSnapshotRestored,
-		EventBranchUpdated, EventSnapshotCreated, EventLockAcquired, EventLockReleased, EventLockExpired, EventBranchDeleted}
+		EventBranchUpdated, EventSnapshotCreated, EventLockAcquired, EventLockReleased, EventLockExpired, EventBranchDeleted, EventProjectCommitCreated, EventProjectRestoreCompleted}
 )
 
 // Event is one outbox row (table outbox_events). It is written with status

@@ -126,17 +126,37 @@ type branchCreatedData struct {
 
 // eventData lists the data of every event this version emits
 // including explicit checkpoints.
+type projectCreatedData struct {
+	ID         string   `json:"project_commit_id"`
+	Parent     *string  `json:"parent_commit_id"`
+	Count      int      `json:"entry_count"`
+	Workspaces []string `json:"workspace_ids"`
+}
+type restoreCounts struct {
+	Completed int `json:"completed"`
+	Failed    int `json:"failed"`
+	Skipped   int `json:"skipped"`
+}
+type operationData struct {
+	ID       string        `json:"operation_id"`
+	CommitID string        `json:"project_commit_id"`
+	Status   string        `json:"status"`
+	Counts   restoreCounts `json:"counts"`
+}
+
 var eventData = map[string]any{
-	ports.EventBranchDeleted:    branchDeletedData{},
-	ports.EventWorkspaceCreated: workspaceCreatedData{},
-	ports.EventBranchCreated:    branchCreatedData{},
-	ports.EventCommitCreated:    commitData{},
-	ports.EventSnapshotRestored: restoreData{},
-	ports.EventBranchUpdated:    branchUpdatedData{},
-	ports.EventSnapshotCreated:  commitData{},
-	ports.EventLockAcquired:     lockAcquiredData{},
-	ports.EventLockReleased:     lockReleasedData{},
-	ports.EventLockExpired:      lockExpiredData{},
+	ports.EventProjectCommitCreated:    projectCreatedData{},
+	ports.EventProjectRestoreCompleted: operationData{},
+	ports.EventBranchDeleted:           branchDeletedData{},
+	ports.EventWorkspaceCreated:        workspaceCreatedData{},
+	ports.EventBranchCreated:           branchCreatedData{},
+	ports.EventCommitCreated:           commitData{},
+	ports.EventSnapshotRestored:        restoreData{},
+	ports.EventBranchUpdated:           branchUpdatedData{},
+	ports.EventSnapshotCreated:         commitData{},
+	ports.EventLockAcquired:            lockAcquiredData{},
+	ports.EventLockReleased:            lockReleasedData{},
+	ports.EventLockExpired:             lockExpiredData{},
 }
 
 // Lock payloads are separate from the lease returned to a holder.

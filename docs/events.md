@@ -78,6 +78,8 @@ example above is that of `mfgraph.workspace_created` for project
 | `mfgraph.lock_released` | release | `lock_id`, `workspace_id`, `mode` |
 | `mfgraph.lock_expired` | first observation of expiration | `lock_id`, `workspace_id`, `expired_at_us` |
 | `mfgraph.branch_deleted` | a branch was archived | `workspace_id`, `branch_id`, `ref_name` |
+| `mfgraph.project_commit_created` | a project reference advances | `project_commit_id`, `parent_commit_id`, `entry_count`, `workspace_ids` |
+| `mfgraph.project_restore_completed` | a restore attempt reaches a terminal state | `operation_id`, `project_commit_id`, `status`, `counts` |
 
 Only the listed fields may appear in lock event data. Inspect paths through the
 authorized lock listing. Never include a path prefix, fencing token or release

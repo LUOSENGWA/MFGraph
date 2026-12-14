@@ -45,6 +45,8 @@ var codeStatus = map[string]int{
 	"lock_conflict":         http.StatusConflict,
 	"stale_fencing":         http.StatusConflict,
 	"lock_expired":          http.StatusGone,
+	"project_ref_conflict":  http.StatusConflict,
+	"snapshot_missing":      http.StatusGone,
 	"capability_denied":     http.StatusForbidden,
 	CodeNotFound:            http.StatusNotFound,
 	CodeConflict:            http.StatusConflict,

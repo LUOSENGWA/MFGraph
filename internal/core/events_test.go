@@ -310,6 +310,14 @@ func TestEnvelopeWithoutTenant(t *testing.T) {
 	if err = svc.DeleteBranch(ctx, managerP, ws.Workspace.ID, side.ID); err != nil {
 		t.Fatal(err)
 	}
+	v, err := svc.CreateProjectCommit(ctx, managerP, projP, core.ProjectRequest{Auto: true}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	op, err := svc.RestoreProject(ctx, managerP, projP, v.Commit.ID, nil, "")
+	if err != nil || op.Status != "completed" {
+		t.Fatalf("restore %+v %v", op, err)
+	}
 	rows, _ := store.Events(ctx)
 	kinds := map[string]bool{}
 	var walk func(path string, v any)
