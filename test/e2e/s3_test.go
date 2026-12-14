@@ -106,6 +106,42 @@ func TestStandaloneS3Packs(t *testing.T) {
 	testPackedContent(t, e)
 }
 
+// A delete marker hides the current key, but the staged version still exists.
+func TestStandaloneS3PackStagedVersion(t *testing.T) {
+	e := newEnv(t)
+	store := useS3(t, e)
+	c := start(t, e).client(tokenA)
+	ws := c.createWorkspace(c.createProject("versioned pack").ProjectId)
+	br := c.mainBranch(ws)
+	const data = "original staged object"
+	hash := c.upload(ws.WorkspaceId, data)
+	ctx := t.Context()
+	bucket := e["MFGRAPH_S3_BUCKET"]
+	var staged minio.ObjectInfo
+	for o := range store.ListObjectsIter(ctx, bucket, minio.ListObjectsOptions{Recursive: true, WithVersions: true}) {
+		if o.Err != nil {
+			t.Fatal(o.Err)
+		}
+		if strings.HasSuffix(o.Key, "/"+strings.TrimPrefix(hash, "sha256:")) {
+			staged = o
+		}
+	}
+	if staged.VersionID == "" || staged.VersionID == "null" {
+		t.Fatal("staged object has no version")
+	}
+	if err := store.RemoveObject(ctx, bucket, staged.Key, minio.RemoveObjectOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	snap := c.commit(ws.WorkspaceId, br.BranchId, br.Generation, put("small", hash))
+	// Reading the snapshot must now depend only on the pack.
+	if err := store.RemoveObject(ctx, bucket, staged.Key, minio.RemoveObjectOptions{VersionID: staged.VersionID}); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.file(snap.SnapshotId, "small", nil); got.status != 200 || string(got.body) != data {
+		t.Fatalf("packed file from pinned version: %d %q", got.status, got.body)
+	}
+}
+
 func TestModuleS3Range(t *testing.T) {
 	m := newModuleEnv(t)
 	m.migrate()

@@ -13,7 +13,9 @@ during a switch. Existing workspaces retain their binding. An unavailable
 binding yields HTTP 503. Changing the default affects new workspaces.
 
 The adapter probes multipart and version support. Keep recorded versions
-available while referenced. Download links for whole files last at most
+available while referenced. When a commit packs a staged file, it reads the
+recorded version even if a delete marker hides the current key.
+Download links for whole files last at most
 15 minutes. POSIX, packs and multi-part layouts use authenticated file reads.
 Run `make test-s3` with a disposable service from `deploy/compose.storage-test.yml`
 and the development MySQL instance. The suite creates and removes test buckets.

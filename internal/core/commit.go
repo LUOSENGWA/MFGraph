@@ -205,7 +205,7 @@ func (s *Service) Commit(ctx context.Context, p ports.Principal, workspaceID str
 		if err := s.putNodes(ctx, ws, res.Nodes); err != nil {
 			return CommitResult{}, err
 		}
-		packs, err := layout.SmallPacks(ctx, s.backend(ws).Objects, s.d.IDs.NewID, ws.StoragePrefix, s.cfg.SmallFileBytes, s.cfg.PackBytes, blobs)
+		packs, err := s.source(ws).SmallPacks(ctx, s.d.IDs.NewID, s.cfg.SmallFileBytes, s.cfg.PackBytes, blobs)
 		if err != nil {
 			if layout.Missing(err) {
 				return CommitResult{}, blobMissing(ReasonMissingInStorage, "invalid staged content", nil)
@@ -220,8 +220,8 @@ func (s *Service) Commit(ctx context.Context, p ports.Principal, workspaceID str
 	})
 }
 
-// checkBlobs returns the blobs of the hashes, or blob_missing.
-func (s *Service) checkBlobs(ctx context.Context, ws ports.Workspace, hashes []contenthash.Hash) (map[contenthash.Hash]ports.Blob, error) {
+// checkBlobs retains the exact extent checked for each staged whole file.
+func (s *Service) checkBlobs(ctx context.Context, ws ports.Workspace, hashes []contenthash.Hash) (map[contenthash.Hash]layout.CheckedBlob, error) {
 	blobs, err := s.d.Store.GetBlobs(ctx, nil, ws.ID, hashes)
 	if err != nil {
 		return nil, mapErr(err, "blobs")
@@ -235,19 +235,28 @@ func (s *Service) checkBlobs(ctx context.Context, ws ports.Workspace, hashes []c
 	if len(missing) > 0 {
 		return nil, blobMissing(ReasonNotUploaded, "content not uploaded to this workspace", missing)
 	}
+	src := s.source(ws)
+	checked := make(map[contenthash.Hash]layout.CheckedBlob, len(blobs))
 	for _, h := range hashes {
-		_, err := s.source(ws).Check(ctx, blobs[h])
+		b := blobs[h]
+		es, err := src.Check(ctx, b)
 		switch {
 		case layout.Missing(err):
 			missing = append(missing, h.String())
+			continue
 		case err != nil:
 			return nil, mapErr(err, "object")
 		}
+		item := layout.CheckedBlob{Size: b.Size}
+		if b.Status == ports.BlobStaged && b.Chunking == ports.LayoutWhole {
+			item.StagedWhole = &es[0]
+		}
+		checked[h] = item
 	}
 	if len(missing) > 0 {
 		return nil, blobMissing(ReasonMissingInStorage, "content missing from storage", missing)
 	}
-	return blobs, nil
+	return checked, nil
 }
 
 func blobMissing(reason, message string, hashes []string) *Error {
