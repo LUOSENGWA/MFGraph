@@ -27,7 +27,7 @@ func validPackKey(key string) bool {
 	return err == nil && PackKey(h) == key
 }
 
-// Resolve translates only pre-0.2.0 rows without a layout into implicit
+// Resolve translates only pre-0.1.1 rows without a layout into implicit
 // whole files. A damaged explicit layout must never fall back to a stale key.
 func Resolve(ctx context.Context, db ports.ExtentRepo, b ports.Blob) ([]ports.Extent, error) {
 	if b.Chunking == "" {

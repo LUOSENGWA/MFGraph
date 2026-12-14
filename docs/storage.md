@@ -20,10 +20,10 @@ Download links for whole files last at most
 Run `make test-s3` with a disposable service from `deploy/compose.storage-test.yml`
 and the development MySQL instance. The suite creates and removes test buckets.
 
-## Content layouts in 0.2.0
+## Content layouts in 0.1.1
 
 A snapshot always identifies a file by the SHA-256 of its original bytes.
-A whole-file upload writes one extent. A pre-0.2.0 row without a layout
+A whole-file upload writes one extent. A pre-0.1.1 row without a layout
 keeps its original object key. A missing explicit layout yields `410 blob_missing`.
 
 At commit, newly staged whole files up to `MFGRAPH_SMALL_FILE_BYTES`
