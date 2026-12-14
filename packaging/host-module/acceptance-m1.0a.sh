@@ -440,10 +440,13 @@ if reasons != ["commit", "commit", "restore"]:
 heads = [r[9]["data"].get("snapshot_id") for r in rows if r[2] in ("mfgraph.commit_created", "mfgraph.snapshot_restored")]
 if heads != [s1, s2, s3]:
     problems.append("snapshots %s" % heads)
-emitted = sorted(set(kinds))
-expected = sorted(set(registered) - {"mfgraph.snapshot_created"})
-if emitted != expected or len(registered) != 6:
-    problems.append("emitted %s, registered %s" % (emitted, registered))
+# The sequence above covers the legacy workflow. TestEventVocabulary checks
+# the full catalog against the code, including new kinds as they are added.
+required = set(want) | {"mfgraph.snapshot_created", "mfgraph.lock_acquired",
+                        "mfgraph.lock_released", "mfgraph.lock_expired"}
+missing = required.difference(registered)
+if missing or len(registered) != len(set(registered)):
+    problems.append("missing %s, registered %s" % (sorted(missing), registered))
 counts = {k: kinds.count(k) for k in registered}
 summary = ", ".join("%s %d" % (k.split(".")[1], counts[k]) for k in registered)
 print(("OK " if not problems else "FAIL ") + summary + ("" if not problems else " | " + "; ".join(problems)))
@@ -459,7 +462,7 @@ done
 case $outbox in
 OK*)
 	result 7 PASS "${outbox#OK }; envelope v/event_id/occurred_at/project_id/actor complete, no tenant; event_id = documented derivation; kinds in docs/events.md" \
-		"six kinds registered, five emitted: snapshot_created 0 because M1.0a has no manual snapshot and no snapshot before a restore"
+		"the legacy workflow emits eight events across five kinds, with no explicit snapshot or lock activity"
 	;;
 *) result 7 FAIL "${outbox:-no rows read}" "see $WORK/outbox.tsv" ;;
 esac
