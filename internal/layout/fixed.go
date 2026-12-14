@@ -3,7 +3,6 @@ package layout
 import (
 	"bytes"
 	"context"
-	"errors"
 	"io"
 
 	"github.com/LUOSENGWA/MFGraph/internal/contenthash"
@@ -22,15 +21,12 @@ func WriteFixed(ctx context.Context, objects ports.BlobStore, prefix string, src
 	file := contenthash.NewHasher()
 	var es []ports.Extent
 	for {
-		if err := ctx.Err(); err != nil {
-			return empty, nil, err
-		}
 		nmax := chunkSize
 		if limit < nmax {
 			nmax = limit + 1
 		}
-		n, err := io.ReadFull(src, buf[:nmax])
-		if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		n, err := readChunk(ctx, src, buf[:nmax])
+		if err != nil && err != io.EOF {
 			return empty, nil, err
 		}
 		if int64(n) > limit {
@@ -56,4 +52,22 @@ func WriteFixed(ctx context.Context, objects ports.BlobStore, prefix string, src
 		return empty, nil, ports.ErrHashMismatch
 	}
 	return h, es, nil
+}
+
+// readChunk preserves the source error even if the last read fills the chunk.
+// Only a clean EOF may end a short final chunk. io.ReadFull would turn that
+// EOF into the same ErrUnexpectedEOF that an interrupted stream reports.
+func readChunk(ctx context.Context, src io.Reader, buf []byte) (int, error) {
+	n := 0
+	for n < len(buf) {
+		if err := ctx.Err(); err != nil {
+			return n, err
+		}
+		m, err := src.Read(buf[n:])
+		n += m
+		if err != nil {
+			return n, err
+		}
+	}
+	return n, nil
 }

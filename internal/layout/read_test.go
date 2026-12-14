@@ -4,13 +4,15 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"testing"
+	"testing/iotest"
+
 	"github.com/LUOSENGWA/MFGraph/internal/contenthash"
 	"github.com/LUOSENGWA/MFGraph/internal/layout"
 	"github.com/LUOSENGWA/MFGraph/internal/ports"
 	"github.com/LUOSENGWA/MFGraph/internal/ports/memory"
 	"github.com/LUOSENGWA/MFGraph/internal/storagekey"
-	"io"
-	"testing"
 )
 
 func TestFixedRanges(t *testing.T) {
@@ -74,6 +76,17 @@ func TestFixedRanges(t *testing.T) {
 		t.Fatal(legacy, err)
 	}
 }
+
+func TestFixedInterruptedSource(t *testing.T) {
+	for _, size := range []int{0, 7, layout.MinChunk + 7} {
+		src := io.MultiReader(bytes.NewReader(make([]byte, size)), iotest.ErrReader(io.ErrUnexpectedEOF))
+		h, es, err := layout.WriteFixed(t.Context(), memory.NewBlobStore(), "p", src, layout.MinChunk, int64(size), contenthash.Hash{})
+		if !errors.Is(err, io.ErrUnexpectedEOF) || !h.IsZero() || len(es) != 0 {
+			t.Fatalf("interrupted after %d bytes: hash %v, %d extents, error %v", size, h, len(es), err)
+		}
+	}
+}
+
 func TestFixedLimits(t *testing.T) {
 	for _, tc := range []struct {
 		size, limit int64
