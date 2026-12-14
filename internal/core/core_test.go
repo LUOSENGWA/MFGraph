@@ -722,6 +722,48 @@ func TestListsAndPagination(t *testing.T) {
 	wantCode(t, "timeline of another workspace's branch", err, core.CodeNotFound)
 }
 
+type interleavedBlobs struct {
+	*memory.Store
+	afterRead func()
+}
+
+func (s *interleavedBlobs) GetBlobs(ctx context.Context, tx ports.Tx, ws string, hashes []contenthash.Hash) (map[contenthash.Hash]ports.Blob, error) {
+	blobs, err := s.Store.GetBlobs(ctx, tx, ws, hashes)
+	if f := s.afterRead; f != nil {
+		s.afterRead = nil
+		f()
+	}
+	return blobs, err
+}
+
+func TestConcurrentPackPublication(t *testing.T) {
+	store := &interleavedBlobs{}
+	e := newEnvStore(t, core.Config{}, func(m *memory.Store) ports.Store {
+		store.Store = m
+		return store
+	})
+	ws := e.workspace(alice)
+	id := ws.Workspace.ID
+	hash := e.upload(alice, id, "shared")
+	var winner core.CommitResult
+	// The first request sees a staged whole blob. The competing writer
+	// publishes a pack before the first request loads the extents.
+	store.afterRead = func() {
+		winner = e.commit(alice, id, ws.MainBranchID, 1, put("winner", hash))
+		// The live pack must be sufficient even without the staging object.
+		h, err := contenthash.Parse(hash)
+		e.must(err)
+		e.must(e.objs.Delete(ctx, storagekey.Join(ws.Workspace.StoragePrefix, storagekey.ObjectKey(h))))
+	}
+	_, err := e.svc.Commit(ctx, alice, id, core.CommitRequest{
+		BranchID: ws.MainBranchID, ExpectedGeneration: 1, Changes: []core.Change{put("other", hash)},
+	}, "")
+	wantCode(t, "lost race", err, core.CodeConflict, "current_generation", 2)
+	if got := e.read(alice, winner.SnapshotID, "winner"); got != "shared" {
+		t.Fatal(got)
+	}
+}
+
 func TestConcurrentCommitsOneWins(t *testing.T) {
 	e := newEnv(t, core.Config{})
 	sd := e.seed(alice)

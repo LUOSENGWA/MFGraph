@@ -235,8 +235,22 @@ func (s *Service) checkBlobs(ctx context.Context, ws ports.Workspace, hashes []c
 	if len(missing) > 0 {
 		return nil, blobMissing(ReasonNotUploaded, "content not uploaded to this workspace", missing)
 	}
+	src := s.source(ws)
 	for _, h := range hashes {
-		_, err := s.source(ws).Check(ctx, blobs[h])
+		b := blobs[h]
+		_, err := src.Check(ctx, b)
+		// Another commit can publish a pack between GetBlobs and the extent
+		// lookup. Recheck only that transition against the immutable live
+		// layout. The branch CAS still decides which writer wins.
+		if errors.Is(err, ports.ErrInvalidLayout) && b.Status == ports.BlobStaged && b.Chunking == ports.LayoutWhole {
+			current, readErr := s.d.Store.GetBlob(ctx, nil, ws.ID, h)
+			if readErr != nil {
+				err = readErr
+			} else if current.Status == ports.BlobLive && current.Chunking == ports.LayoutPack && current.Size == b.Size {
+				blobs[h] = current
+				_, err = src.Check(ctx, current)
+			}
+		}
 		switch {
 		case layout.Missing(err):
 			missing = append(missing, h.String())
