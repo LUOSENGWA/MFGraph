@@ -58,7 +58,8 @@ Capabilities
 <storage_prefix>/                   # 默认：tenants/<tenant_id>/projects/<project_id>/workspaces/<workspace_id>
   objects/<hh>/<sha256>             # 整文件内容（已冻结）
   tree/<hh>/<sha256>.json.zst       # 树节点：规范字节的 zstd 压缩（已冻结）
-  packs/<pack_id>.pack              # 后续切片
+  chunks/<sha256>                   # 单个固定分片的 SHA-256
+  packs/<sha256>.pack               # 未压缩 pack 的 SHA-256
   uploads/<upload_id>/              # 后续切片
   derived/<source_hash>/<kind>/
   trash/<yyyy>/<mm>/
@@ -68,11 +69,11 @@ Capabilities
 
 ## 提交协议
 
-1. 写内容对象（不可变；整文件 `sha256`）；
-2. 写 pack 文件（可选）；
-3. 写树节点（按 hash 寻址；根节点**就是** manifest）；
-4. DB 事务：snapshot（`root_tree_hash`）+ parents + branch CAS + outbox —— 不批量写 `snapshot_entries`；
-5. 孤儿对象由 GC 回收（见下方 GC）。
+1. 暂存不可变内容对象，记录整文件的 SHA-256。
+2. 检查引用的对象，写入有变化的树节点。根节点就是 manifest。
+3. 将符合条件的暂存文件写入不可变的 pack。
+4. 在同一个数据库事务中用 CAS 推进分支，写入快照及父快照关系，登记 pack、chunk 和 extent，将 blob 标记为 live，并追加 outbox 事件。
+5. 提交失败后留下的未引用对象交由 GC 回收。
 
 DB 与对象存储之间没有分布式事务。一次提交是**文件/版本关联点**；workflow 引用是观察值，不是事务参与者。
 
