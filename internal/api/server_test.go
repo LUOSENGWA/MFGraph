@@ -233,6 +233,17 @@ func TestEveryOperationAnswers503WithoutDatabase(t *testing.T) {
 	srv := newServer(t)
 	commit := `{"branch_id":"` + ulid1 + `","expected_generation":1,"message":"m","changes":[{"path":"a.txt","hash":"` + hashA + `"}]}`
 	cases := []struct{ op, method, path, body, ctype string }{
+		{"createProjectCommit", "POST", "/api/v1/projects/01JD3X5Q8Z9W2V4T6R8P0N2M4K/commits", "{}", "application/json"},
+		{"listProjectCommits", "GET", "/api/v1/projects/01JD3X5Q8Z9W2V4T6R8P0N2M4K/commits", "", ""},
+		{"getProjectCommit", "GET", "/api/v1/projects/01JD3X5Q8Z9W2V4T6R8P0N2M4K/commits/01JD3X5Q8Z9W2V4T6R8P0N2M4K", "", ""},
+		{"getProjectTimeline", "GET", "/api/v1/projects/01JD3X5Q8Z9W2V4T6R8P0N2M4K/timeline", "", ""},
+		{"getProjectDiff", "GET", "/api/v1/projects/01JD3X5Q8Z9W2V4T6R8P0N2M4K/diff?from=01JD3X5Q8Z9W2V4T6R8P0N2M4K&to=01JD3X5Q8Z9W2V4T6R8P0N2M4K", "", ""},
+		{"restoreProject", "POST", "/api/v1/projects/01JD3X5Q8Z9W2V4T6R8P0N2M4K/restore", "{}", "application/json"},
+		{"getProjectRestore", "GET", "/api/v1/projects/01JD3X5Q8Z9W2V4T6R8P0N2M4K/restore-operations/01JD3X5Q8Z9W2V4T6R8P0N2M4K", "", ""},
+		{"retryProjectRestore", "POST", "/api/v1/projects/01JD3X5Q8Z9W2V4T6R8P0N2M4K/restore-operations/01JD3X5Q8Z9W2V4T6R8P0N2M4K/retry", "", ""},
+		{"pinSnapshot", "POST", "/api/v1/snapshots/01JD3X5Q8Z9W2V4T6R8P0N2M4K/pin", "{}", "application/json"},
+		{"listPins", "GET", "/api/v1/snapshots/01JD3X5Q8Z9W2V4T6R8P0N2M4K/pins", "", ""},
+		{"deletePin", "DELETE", "/api/v1/pins/01JD3X5Q8Z9W2V4T6R8P0N2M4K", "", ""},
 		{"createBranch", "POST", "/api/v1/workspaces/01JD3X5Q8Z9W2V4T6R8P0N2M4K/branches", "{}", "application/json"},
 		{"deleteBranch", "DELETE", "/api/v1/workspaces/01JD3X5Q8Z9W2V4T6R8P0N2M4K/branches/01JD3X5Q8Z9W2V4T6R8P0N2M4K", "", ""},
 		{"createWorkstream", "POST", "/api/v1/workspaces/01JD3X5Q8Z9W2V4T6R8P0N2M4K/workstreams", "{}", "application/json"},

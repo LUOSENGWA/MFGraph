@@ -145,12 +145,28 @@ func NewHandler(o Options) http.Handler {
 // path (Options.NoProjects).
 func standaloneRoutesHidden(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if p := r.URL.Path; p == apiBase+"/projects" || strings.HasPrefix(p, apiBase+"/projects/") {
+		if p := r.URL.Path; p == apiBase+"/projects" || strings.HasPrefix(p, apiBase+"/projects/") && !projectResource(strings.TrimPrefix(p, apiBase+"/projects/")) {
 			WriteError(w, r, NewError(CodeNotFound, "no such endpoint", nil))
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func projectResource(path string) bool {
+	parts := strings.Split(path, "/")
+	if len(parts) < 2 || parts[0] == "" {
+		return false
+	}
+	switch parts[1] {
+	case "timeline", "diff", "restore":
+		return len(parts) == 2
+	case "commits":
+		return len(parts) == 2 || len(parts) == 3
+	case "restore-operations":
+		return len(parts) == 3 || len(parts) == 4 && parts[3] == "retry"
+	}
+	return false
 }
 
 // contentLength passes the request's Content-Length to the upload handlers,

@@ -1754,6 +1754,386 @@ paths:
           $ref: '#/components/responses/UnprocessableEntity'
         default:
           $ref: '#/components/responses/Error'
+  /api/v1/projects/{project_id}/commits:
+    post:
+      operationId: createProjectCommit
+      summary: Record a set of workspace snapshots
+      description: |
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewProjectCommit'
+      responses:
+        '201':
+          description: Record a set of workspace snapshots
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectCommit'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        default:
+          $ref: '#/components/responses/Error'
+    get:
+      operationId: listProjectCommits
+      summary: List project versions
+      description: |
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: List project versions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectTimeline'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/projects/{project_id}/commits/{commit_id}:
+    get:
+      operationId: getProjectCommit
+      summary: Read a project version
+      description: |
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/CommitId'
+      responses:
+        '200':
+          description: Read a project version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectCommit'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/projects/{project_id}/timeline:
+    get:
+      operationId: getProjectTimeline
+      summary: Read project history
+      description: |
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Read project history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectTimeline'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/projects/{project_id}/diff:
+    get:
+      operationId: getProjectDiff
+      summary: Compare project versions
+      description: |
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/ProjectId'
+        - name: from
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/ULID'
+        - name: to
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/ULID'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Compare project versions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectDiff'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/projects/{project_id}/restore:
+    post:
+      operationId: restoreProject
+      summary: Restore selected workspaces
+      description: |
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/LeaseIdHeader'
+        - $ref: '#/components/parameters/FenceHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewProjectRestore'
+      responses:
+        '200':
+          description: Restore selected workspaces
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestoreOperation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/projects/{project_id}/restore-operations/{operation_id}:
+    get:
+      operationId: getProjectRestore
+      summary: Read restore results
+      description: |
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/OperationId'
+      responses:
+        '200':
+          description: Read restore results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestoreOperation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/projects/{project_id}/restore-operations/{operation_id}/retry:
+    post:
+      operationId: retryProjectRestore
+      summary: Retry failed workspaces
+      description: |
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/OperationId'
+        - $ref: '#/components/parameters/LeaseIdHeader'
+        - $ref: '#/components/parameters/FenceHeader'
+      responses:
+        '200':
+          description: Retry failed workspaces
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestoreOperation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/snapshots/{snapshot_id}/pin:
+    post:
+      operationId: pinSnapshot
+      summary: Retain a snapshot
+      description: |
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/SnapshotId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewPin'
+      responses:
+        '201':
+          description: Retain a snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pin'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/snapshots/{snapshot_id}/pins:
+    get:
+      operationId: listPins
+      summary: List active pins
+      description: |
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/SnapshotId'
+      responses:
+        '200':
+          description: List active pins
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PinList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/pins/{pin_id}:
+    delete:
+      operationId: deletePin
+      summary: Release a pin
+      description: |
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/PinId'
+      responses:
+        '204':
+          description: Release a pin
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        default:
+          $ref: '#/components/responses/Error'
 components:
   securitySchemes:
     bearerAuth:
@@ -1821,6 +2201,24 @@ components:
         $ref: '#/components/schemas/ULID'
     WorkstreamId:
       name: workstream_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ULID'
+    CommitId:
+      name: commit_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ULID'
+    OperationId:
+      name: operation_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ULID'
+    PinId:
+      name: pin_id
       in: path
       required: true
       schema:
@@ -2370,6 +2768,203 @@ components:
           type: integer
           minimum: 1
           format: int64
+    ProjectEntry:
+      type: object
+      required: [workspace_id]
+      properties:
+        workspace_id:
+          $ref: '#/components/schemas/ULID'
+        snapshot_id:
+          $ref: '#/components/schemas/ULID'
+        branch_id:
+          $ref: '#/components/schemas/ULID'
+        ref_name:
+          type: string
+        project_node_id:
+          $ref: '#/components/schemas/ULID'
+        observed_at:
+          $ref: '#/components/schemas/Timestamp'
+    NewProjectCommit:
+      type: object
+      required: [message]
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectEntry'
+        message:
+          type: string
+        parent_commit_id:
+          $ref: '#/components/schemas/ULID'
+        auto_heads:
+          type: boolean
+        expected_generation:
+          type: integer
+          format: int64
+    ProjectCommit:
+      type: object
+      required: [project_commit_id, project_id, message, author, entries, consistency, created_at]
+      properties:
+        project_commit_id:
+          $ref: '#/components/schemas/ULID'
+        project_id:
+          $ref: '#/components/schemas/ULID'
+        parent_commit_id:
+          $ref: '#/components/schemas/ULID'
+        message:
+          type: string
+        author:
+          $ref: '#/components/schemas/ActorRef'
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectEntry'
+        consistency:
+          type: string
+        as_of_event_seq:
+          type: integer
+          format: int64
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        generation:
+          type: integer
+          format: int64
+    ProjectTimeline:
+      type: object
+      required: [items, generation]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectCommit'
+        head_commit_id:
+          $ref: '#/components/schemas/ULID'
+        generation:
+          type: integer
+          format: int64
+        next_cursor:
+          type: string
+    WorkspaceDiff:
+      type: object
+      required: [workspace_id, change, items, truncated]
+      properties:
+        workspace_id:
+          $ref: '#/components/schemas/ULID'
+        from_snapshot_id:
+          $ref: '#/components/schemas/ULID'
+        to_snapshot_id:
+          $ref: '#/components/schemas/ULID'
+        change:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DiffEntry'
+        truncated:
+          type: boolean
+    ProjectDiff:
+      type: object
+      required: [items, added, removed, changed, truncated]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkspaceDiff'
+        added:
+          type: integer
+        removed:
+          type: integer
+        changed:
+          type: integer
+        truncated:
+          type: boolean
+    NewProjectRestore:
+      type: object
+      required: [project_commit_id]
+      properties:
+        project_commit_id:
+          $ref: '#/components/schemas/ULID'
+        workspaces:
+          type: array
+          items:
+            $ref: '#/components/schemas/ULID'
+    RestoreEntry:
+      type: object
+      required: [workspace_id, branch_id, target_snapshot_id, status]
+      properties:
+        workspace_id:
+          $ref: '#/components/schemas/ULID'
+        branch_id:
+          $ref: '#/components/schemas/ULID'
+        target_snapshot_id:
+          $ref: '#/components/schemas/ULID'
+        pre_restore_snapshot_id:
+          $ref: '#/components/schemas/ULID'
+        restored_snapshot_id:
+          $ref: '#/components/schemas/ULID'
+        status:
+          type: string
+        error_code:
+          type: string
+        error_message:
+          type: string
+    RestoreOperation:
+      type: object
+      required: [operation_id, project_commit_id, project_id, status, attempt, entries, created_at, updated_at]
+      properties:
+        operation_id:
+          $ref: '#/components/schemas/ULID'
+        project_commit_id:
+          $ref: '#/components/schemas/ULID'
+        project_id:
+          $ref: '#/components/schemas/ULID'
+        status:
+          type: string
+        attempt:
+          type: integer
+          format: int64
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/RestoreEntry'
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+    NewPin:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+        expires_at:
+          $ref: '#/components/schemas/Timestamp'
+    Pin:
+      type: object
+      required: [pin_id, snapshot_id, workspace_id, reason, owner, created_at]
+      properties:
+        pin_id:
+          $ref: '#/components/schemas/ULID'
+        snapshot_id:
+          $ref: '#/components/schemas/ULID'
+        workspace_id:
+          $ref: '#/components/schemas/ULID'
+        reason:
+          type: string
+        owner:
+          $ref: '#/components/schemas/ActorRef'
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        expires_at:
+          $ref: '#/components/schemas/Timestamp'
+    PinList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Pin'
     ULID:
       type: string
       description: ULID, 26 uppercase Crockford base32 characters.

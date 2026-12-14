@@ -59,7 +59,7 @@ func requestBody(limit int64) func(http.Handler) http.Handler {
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if uploadPatterns[r.Pattern] || r.ContentLength == 0 && r.Pattern == "POST "+apiBase+"/workstreams/{workstream_id}/archive" {
+			if uploadPatterns[r.Pattern] || r.ContentLength == 0 && (r.Pattern == "POST "+apiBase+"/workstreams/{workstream_id}/archive" || r.Pattern == "POST "+apiBase+"/projects/{project_id}/restore-operations/{operation_id}/retry") {
 				next.ServeHTTP(w, r)
 				return
 			}

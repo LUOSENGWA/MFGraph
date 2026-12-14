@@ -573,6 +573,37 @@ type NewBranch struct {
 	WorkstreamId *ULID `json:"workstream_id,omitempty"`
 }
 
+// NewPin defines model for NewPin.
+type NewPin struct {
+	// ExpiresAt RFC 3339, UTC (`Z`), up to microsecond precision.
+	//
+	// Example: 2026-11-13T08:30:00.123456Z
+	ExpiresAt *Timestamp `json:"expires_at,omitempty"`
+	Reason    string     `json:"reason"`
+}
+
+// NewProjectCommit defines model for NewProjectCommit.
+type NewProjectCommit struct {
+	AutoHeads          *bool           `json:"auto_heads,omitempty"`
+	Entries            *[]ProjectEntry `json:"entries,omitempty"`
+	ExpectedGeneration *int64          `json:"expected_generation,omitempty"`
+	Message            string          `json:"message"`
+
+	// ParentCommitId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	ParentCommitId *ULID `json:"parent_commit_id,omitempty"`
+}
+
+// NewProjectRestore defines model for NewProjectRestore.
+type NewProjectRestore struct {
+	// ProjectCommitId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	ProjectCommitId ULID    `json:"project_commit_id"`
+	Workspaces      *[]ULID `json:"workspaces,omitempty"`
+}
+
 // NewWorkstream defines model for NewWorkstream.
 type NewWorkstream struct {
 	DisplayName string `json:"display_name"`
@@ -609,6 +640,54 @@ type PartNumbers struct {
 // Example: case_conflict
 type PathErrorKind string
 
+// Pin defines model for Pin.
+type Pin struct {
+	// CreatedAt RFC 3339, UTC (`Z`), up to microsecond precision.
+	//
+	// Example: 2026-11-13T08:30:00.123456Z
+	CreatedAt Timestamp `json:"created_at"`
+
+	// ExpiresAt RFC 3339, UTC (`Z`), up to microsecond precision.
+	//
+	// Example: 2026-11-13T08:30:00.123456Z
+	ExpiresAt *Timestamp `json:"expires_at,omitempty"`
+
+	// Owner Actor reference: the identity string of whoever performed an operation
+	// (the authenticated caller, or the actor it acted on behalf of). A host
+	// platform passes its own identity strings, for example a worker name, a
+	// user name such as `manager`, or an ID such as `@alice:example.com`; in
+	// a standalone deployment it is the string form of the principal's ULID.
+	// Non-empty valid UTF-8, at most 255 bytes (not characters), no control
+	// characters (U+0000-U+001F, U+007F-U+009F). Stored exactly as given and
+	// compared byte for byte: no Unicode normalization, no case folding, no
+	// check that it is a ULID (`a` and `a ` are two actors).
+	//
+	//
+	// Example: manager
+	Owner ActorRef `json:"owner"`
+
+	// PinId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	PinId  ULID   `json:"pin_id"`
+	Reason string `json:"reason"`
+
+	// SnapshotId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	SnapshotId ULID `json:"snapshot_id"`
+
+	// WorkspaceId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	WorkspaceId ULID `json:"workspace_id"`
+}
+
+// PinList defines model for PinList.
+type PinList struct {
+	Items []Pin `json:"items"`
+}
+
 // Project defines model for Project.
 type Project struct {
 	// CreatedAt RFC 3339, UTC (`Z`), up to microsecond precision.
@@ -634,6 +713,99 @@ type Project struct {
 	//
 	// Example: 2026-11-13T08:30:00.123456Z
 	UpdatedAt Timestamp `json:"updated_at"`
+}
+
+// ProjectCommit defines model for ProjectCommit.
+type ProjectCommit struct {
+	AsOfEventSeq *int64 `json:"as_of_event_seq,omitempty"`
+
+	// Author Actor reference: the identity string of whoever performed an operation
+	// (the authenticated caller, or the actor it acted on behalf of). A host
+	// platform passes its own identity strings, for example a worker name, a
+	// user name such as `manager`, or an ID such as `@alice:example.com`; in
+	// a standalone deployment it is the string form of the principal's ULID.
+	// Non-empty valid UTF-8, at most 255 bytes (not characters), no control
+	// characters (U+0000-U+001F, U+007F-U+009F). Stored exactly as given and
+	// compared byte for byte: no Unicode normalization, no case folding, no
+	// check that it is a ULID (`a` and `a ` are two actors).
+	//
+	//
+	// Example: manager
+	Author      ActorRef `json:"author"`
+	Consistency string   `json:"consistency"`
+
+	// CreatedAt RFC 3339, UTC (`Z`), up to microsecond precision.
+	//
+	// Example: 2026-11-13T08:30:00.123456Z
+	CreatedAt  Timestamp      `json:"created_at"`
+	Entries    []ProjectEntry `json:"entries"`
+	Generation *int64         `json:"generation,omitempty"`
+	Message    string         `json:"message"`
+
+	// ParentCommitId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	ParentCommitId *ULID `json:"parent_commit_id,omitempty"`
+
+	// ProjectCommitId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	ProjectCommitId ULID `json:"project_commit_id"`
+
+	// ProjectId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	ProjectId ULID `json:"project_id"`
+}
+
+// ProjectDiff defines model for ProjectDiff.
+type ProjectDiff struct {
+	Added     int             `json:"added"`
+	Changed   int             `json:"changed"`
+	Items     []WorkspaceDiff `json:"items"`
+	Removed   int             `json:"removed"`
+	Truncated bool            `json:"truncated"`
+}
+
+// ProjectEntry defines model for ProjectEntry.
+type ProjectEntry struct {
+	// BranchId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	BranchId *ULID `json:"branch_id,omitempty"`
+
+	// ObservedAt RFC 3339, UTC (`Z`), up to microsecond precision.
+	//
+	// Example: 2026-11-13T08:30:00.123456Z
+	ObservedAt *Timestamp `json:"observed_at,omitempty"`
+
+	// ProjectNodeId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	ProjectNodeId *ULID   `json:"project_node_id,omitempty"`
+	RefName       *string `json:"ref_name,omitempty"`
+
+	// SnapshotId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	SnapshotId *ULID `json:"snapshot_id,omitempty"`
+
+	// WorkspaceId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	WorkspaceId ULID `json:"workspace_id"`
+}
+
+// ProjectTimeline defines model for ProjectTimeline.
+type ProjectTimeline struct {
+	Generation int64 `json:"generation"`
+
+	// HeadCommitId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	HeadCommitId *ULID           `json:"head_commit_id,omitempty"`
+	Items        []ProjectCommit `json:"items"`
+	NextCursor   *string         `json:"next_cursor,omitempty"`
 }
 
 // Readiness defines model for Readiness.
@@ -699,6 +871,69 @@ type ReadinessOutbox struct {
 type RenewLease struct {
 	FencingToken *int64 `json:"fencing_token,omitempty"`
 	TtlSeconds   *int64 `json:"ttl_seconds,omitempty"`
+}
+
+// RestoreEntry defines model for RestoreEntry.
+type RestoreEntry struct {
+	// BranchId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	BranchId     ULID    `json:"branch_id"`
+	ErrorCode    *string `json:"error_code,omitempty"`
+	ErrorMessage *string `json:"error_message,omitempty"`
+
+	// PreRestoreSnapshotId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	PreRestoreSnapshotId *ULID `json:"pre_restore_snapshot_id,omitempty"`
+
+	// RestoredSnapshotId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	RestoredSnapshotId *ULID  `json:"restored_snapshot_id,omitempty"`
+	Status             string `json:"status"`
+
+	// TargetSnapshotId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	TargetSnapshotId ULID `json:"target_snapshot_id"`
+
+	// WorkspaceId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	WorkspaceId ULID `json:"workspace_id"`
+}
+
+// RestoreOperation defines model for RestoreOperation.
+type RestoreOperation struct {
+	Attempt int64 `json:"attempt"`
+
+	// CreatedAt RFC 3339, UTC (`Z`), up to microsecond precision.
+	//
+	// Example: 2026-11-13T08:30:00.123456Z
+	CreatedAt Timestamp      `json:"created_at"`
+	Entries   []RestoreEntry `json:"entries"`
+
+	// OperationId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	OperationId ULID `json:"operation_id"`
+
+	// ProjectCommitId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	ProjectCommitId ULID `json:"project_commit_id"`
+
+	// ProjectId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	ProjectId ULID   `json:"project_id"`
+	Status    string `json:"status"`
+
+	// UpdatedAt RFC 3339, UTC (`Z`), up to microsecond precision.
+	//
+	// Example: 2026-11-13T08:30:00.123456Z
+	UpdatedAt Timestamp `json:"updated_at"`
 }
 
 // RestoreRequest defines model for RestoreRequest.
@@ -1035,6 +1270,28 @@ type Workspace struct {
 	WorkspaceType string `json:"workspace_type"`
 }
 
+// WorkspaceDiff defines model for WorkspaceDiff.
+type WorkspaceDiff struct {
+	Change string `json:"change"`
+
+	// FromSnapshotId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	FromSnapshotId *ULID       `json:"from_snapshot_id,omitempty"`
+	Items          []DiffEntry `json:"items"`
+
+	// ToSnapshotId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	ToSnapshotId *ULID `json:"to_snapshot_id,omitempty"`
+	Truncated    bool  `json:"truncated"`
+
+	// WorkspaceId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	WorkspaceId ULID `json:"workspace_id"`
+}
+
 // WorkspaceUsage defines model for WorkspaceUsage.
 type WorkspaceUsage struct {
 	QuotaBytes    *int64 `json:"quota_bytes,omitempty"`
@@ -1095,6 +1352,11 @@ type WorkstreamList struct {
 // Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
 type BranchId = ULID
 
+// CommitId ULID, 26 uppercase Crockford base32 characters.
+//
+// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+type CommitId = ULID
+
 // Cursor defines model for Cursor.
 type Cursor = string
 
@@ -1116,6 +1378,16 @@ type Limit = int32
 //
 // Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
 type LockId = ULID
+
+// OperationId ULID, 26 uppercase Crockford base32 characters.
+//
+// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+type OperationId = ULID
+
+// PinId ULID, 26 uppercase Crockford base32 characters.
+//
+// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+type PinId = ULID
 
 // ProjectId ULID, 26 uppercase Crockford base32 characters.
 //
@@ -1235,6 +1507,12 @@ type UploadObjectParams struct {
 	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
 }
 
+// DeletePinParams defines parameters for DeletePin.
+type DeletePinParams struct {
+	// XRequestId Client request ID; reused when valid, otherwise replaced.
+	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
+}
+
 // CreateProjectParams defines parameters for CreateProject.
 type CreateProjectParams struct {
 	// XRequestId Client request ID; reused when valid, otherwise replaced.
@@ -1246,6 +1524,87 @@ type CreateProjectParams struct {
 
 // GetProjectParams defines parameters for GetProject.
 type GetProjectParams struct {
+	// XRequestId Client request ID; reused when valid, otherwise replaced.
+	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
+}
+
+// ListProjectCommitsParams defines parameters for ListProjectCommits.
+type ListProjectCommitsParams struct {
+	// Cursor Opaque cursor from `next_cursor` of the previous page.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Limit  *Limit  `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// XRequestId Client request ID; reused when valid, otherwise replaced.
+	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
+}
+
+// CreateProjectCommitParams defines parameters for CreateProjectCommit.
+type CreateProjectCommitParams struct {
+	// XRequestId Client request ID; reused when valid, otherwise replaced.
+	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
+
+	// IdempotencyKey Retry key (UUID or ULID recommended); see Conventions.
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// GetProjectCommitParams defines parameters for GetProjectCommit.
+type GetProjectCommitParams struct {
+	// XRequestId Client request ID; reused when valid, otherwise replaced.
+	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
+}
+
+// GetProjectDiffParams defines parameters for GetProjectDiff.
+type GetProjectDiffParams struct {
+	From  ULID   `form:"from" json:"from"`
+	To    ULID   `form:"to" json:"to"`
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// XRequestId Client request ID; reused when valid, otherwise replaced.
+	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
+}
+
+// RestoreProjectParams defines parameters for RestoreProject.
+type RestoreProjectParams struct {
+	// XRequestId Client request ID; reused when valid, otherwise replaced.
+	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
+
+	// IdempotencyKey Retry key (UUID or ULID recommended); see Conventions.
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+
+	// XMFGraphLockId One lease ID paired with X-MFGraph-Fencing-Token on a protected write.
+	XMFGraphLockId *LeaseIdHeader `json:"X-MFGraph-Lock-Id,omitempty"`
+
+	// XMFGraphFencingToken The token issued for that lease. Renewal and release use the ID in the URL.
+	XMFGraphFencingToken *FenceHeader `json:"X-MFGraph-Fencing-Token,omitempty"`
+}
+
+// GetProjectRestoreParams defines parameters for GetProjectRestore.
+type GetProjectRestoreParams struct {
+	// XRequestId Client request ID; reused when valid, otherwise replaced.
+	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
+}
+
+// RetryProjectRestoreParams defines parameters for RetryProjectRestore.
+type RetryProjectRestoreParams struct {
+	// XRequestId Client request ID; reused when valid, otherwise replaced.
+	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
+
+	// IdempotencyKey Retry key (UUID or ULID recommended); see Conventions.
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+
+	// XMFGraphLockId One lease ID paired with X-MFGraph-Fencing-Token on a protected write.
+	XMFGraphLockId *LeaseIdHeader `json:"X-MFGraph-Lock-Id,omitempty"`
+
+	// XMFGraphFencingToken The token issued for that lease. Renewal and release use the ID in the URL.
+	XMFGraphFencingToken *FenceHeader `json:"X-MFGraph-Fencing-Token,omitempty"`
+}
+
+// GetProjectTimelineParams defines parameters for GetProjectTimeline.
+type GetProjectTimelineParams struct {
+	// Cursor Opaque cursor from `next_cursor` of the previous page.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Limit  *Limit  `form:"limit,omitempty" json:"limit,omitempty"`
+
 	// XRequestId Client request ID; reused when valid, otherwise replaced.
 	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
 }
@@ -1275,6 +1634,21 @@ type GetSnapshotFileParams struct {
 	Range       *string  `json:"Range,omitempty"`
 	IfNoneMatch *string  `json:"If-None-Match,omitempty"`
 
+	// XRequestId Client request ID; reused when valid, otherwise replaced.
+	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
+}
+
+// PinSnapshotParams defines parameters for PinSnapshot.
+type PinSnapshotParams struct {
+	// XRequestId Client request ID; reused when valid, otherwise replaced.
+	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
+
+	// IdempotencyKey Retry key (UUID or ULID recommended); see Conventions.
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// ListPinsParams defines parameters for ListPins.
+type ListPinsParams struct {
 	// XRequestId Client request ID; reused when valid, otherwise replaced.
 	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
 }
@@ -1536,6 +1910,15 @@ type TakeoverLockJSONRequestBody = AdminLease
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = CreateProjectRequest
 
+// CreateProjectCommitJSONRequestBody defines body for CreateProjectCommit for application/json ContentType.
+type CreateProjectCommitJSONRequestBody = NewProjectCommit
+
+// RestoreProjectJSONRequestBody defines body for RestoreProject for application/json ContentType.
+type RestoreProjectJSONRequestBody = NewProjectRestore
+
+// PinSnapshotJSONRequestBody defines body for PinSnapshot for application/json ContentType.
+type PinSnapshotJSONRequestBody = NewPin
+
 // RestoreSnapshotJSONRequestBody defines body for RestoreSnapshot for application/json ContentType.
 type RestoreSnapshotJSONRequestBody = RestoreRequest
 
@@ -1583,12 +1966,39 @@ type ServerInterface interface {
 	// UploadObject Upload a whole file into the workspace staging area (upload path)
 	// (PUT /api/v1/objects/{workspace_id})
 	UploadObject(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params UploadObjectParams)
+	// DeletePin Release a pin
+	// (DELETE /api/v1/pins/{pin_id})
+	DeletePin(w http.ResponseWriter, r *http.Request, pinId PinId, params DeletePinParams)
 	// CreateProject Create a project (standalone deployments)
 	// (POST /api/v1/projects)
 	CreateProject(w http.ResponseWriter, r *http.Request, params CreateProjectParams)
 	// GetProject Get a project
 	// (GET /api/v1/projects/{project_id})
 	GetProject(w http.ResponseWriter, r *http.Request, projectId ProjectId, params GetProjectParams)
+	// ListProjectCommits List project versions
+	// (GET /api/v1/projects/{project_id}/commits)
+	ListProjectCommits(w http.ResponseWriter, r *http.Request, projectId ProjectId, params ListProjectCommitsParams)
+	// CreateProjectCommit Record a set of workspace snapshots
+	// (POST /api/v1/projects/{project_id}/commits)
+	CreateProjectCommit(w http.ResponseWriter, r *http.Request, projectId ProjectId, params CreateProjectCommitParams)
+	// GetProjectCommit Read a project version
+	// (GET /api/v1/projects/{project_id}/commits/{commit_id})
+	GetProjectCommit(w http.ResponseWriter, r *http.Request, projectId ProjectId, commitId CommitId, params GetProjectCommitParams)
+	// GetProjectDiff Compare project versions
+	// (GET /api/v1/projects/{project_id}/diff)
+	GetProjectDiff(w http.ResponseWriter, r *http.Request, projectId ProjectId, params GetProjectDiffParams)
+	// RestoreProject Restore selected workspaces
+	// (POST /api/v1/projects/{project_id}/restore)
+	RestoreProject(w http.ResponseWriter, r *http.Request, projectId ProjectId, params RestoreProjectParams)
+	// GetProjectRestore Read restore results
+	// (GET /api/v1/projects/{project_id}/restore-operations/{operation_id})
+	GetProjectRestore(w http.ResponseWriter, r *http.Request, projectId ProjectId, operationId OperationId, params GetProjectRestoreParams)
+	// RetryProjectRestore Retry failed workspaces
+	// (POST /api/v1/projects/{project_id}/restore-operations/{operation_id}/retry)
+	RetryProjectRestore(w http.ResponseWriter, r *http.Request, projectId ProjectId, operationId OperationId, params RetryProjectRestoreParams)
+	// GetProjectTimeline Read project history
+	// (GET /api/v1/projects/{project_id}/timeline)
+	GetProjectTimeline(w http.ResponseWriter, r *http.Request, projectId ProjectId, params GetProjectTimelineParams)
 	// GetSnapshot Get snapshot metadata
 	// (GET /api/v1/snapshots/{snapshot_id})
 	GetSnapshot(w http.ResponseWriter, r *http.Request, snapshotId SnapshotId, params GetSnapshotParams)
@@ -1598,6 +2008,12 @@ type ServerInterface interface {
 	// GetSnapshotFile Download a file of a snapshot
 	// (GET /api/v1/snapshots/{snapshot_id}/file)
 	GetSnapshotFile(w http.ResponseWriter, r *http.Request, snapshotId SnapshotId, params GetSnapshotFileParams)
+	// PinSnapshot Retain a snapshot
+	// (POST /api/v1/snapshots/{snapshot_id}/pin)
+	PinSnapshot(w http.ResponseWriter, r *http.Request, snapshotId SnapshotId, params PinSnapshotParams)
+	// ListPins List active pins
+	// (GET /api/v1/snapshots/{snapshot_id}/pins)
+	ListPins(w http.ResponseWriter, r *http.Request, snapshotId SnapshotId, params ListPinsParams)
 	// RestoreSnapshot Restore a snapshot (or one path of it) onto a branch
 	// (POST /api/v1/snapshots/{snapshot_id}/restore)
 	RestoreSnapshot(w http.ResponseWriter, r *http.Request, snapshotId SnapshotId, params RestoreSnapshotParams)
@@ -2055,6 +2471,56 @@ func (siw *ServerInterfaceWrapper) UploadObject(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// DeletePin operation middleware
+func (siw *ServerInterfaceWrapper) DeletePin(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "pin_id" -------------
+	var pinId PinId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "pin_id", r.PathValue("pin_id"), &pinId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "pin_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeletePinParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeletePin(w, r, pinId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CreateProject operation middleware
 func (siw *ServerInterfaceWrapper) CreateProject(w http.ResponseWriter, r *http.Request) {
 
@@ -2156,6 +2622,657 @@ func (siw *ServerInterfaceWrapper) GetProject(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetProject(w, r, projectId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListProjectCommits operation middleware
+func (siw *ServerInterfaceWrapper) ListProjectCommits(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "project_id" -------------
+	var projectId ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project_id", r.PathValue("project_id"), &projectId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListProjectCommitsParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListProjectCommits(w, r, projectId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateProjectCommit operation middleware
+func (siw *ServerInterfaceWrapper) CreateProjectCommit(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "project_id" -------------
+	var projectId ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project_id", r.PathValue("project_id"), &projectId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateProjectCommitParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateProjectCommit(w, r, projectId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetProjectCommit operation middleware
+func (siw *ServerInterfaceWrapper) GetProjectCommit(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "project_id" -------------
+	var projectId ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project_id", r.PathValue("project_id"), &projectId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "commit_id" -------------
+	var commitId CommitId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "commit_id", r.PathValue("commit_id"), &commitId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "commit_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetProjectCommitParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProjectCommit(w, r, projectId, commitId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetProjectDiff operation middleware
+func (siw *ServerInterfaceWrapper) GetProjectDiff(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "project_id" -------------
+	var projectId ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project_id", r.PathValue("project_id"), &projectId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetProjectDiffParams
+
+	// ------------- Required query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProjectDiff(w, r, projectId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RestoreProject operation middleware
+func (siw *ServerInterfaceWrapper) RestoreProject(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "project_id" -------------
+	var projectId ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project_id", r.PathValue("project_id"), &projectId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RestoreProjectParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	// ------------- Optional header parameter "X-MFGraph-Lock-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-MFGraph-Lock-Id")]; found {
+		var XMFGraphLockId LeaseIdHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-MFGraph-Lock-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-MFGraph-Lock-Id", valueList[0], &XMFGraphLockId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-MFGraph-Lock-Id", Err: err})
+			return
+		}
+
+		params.XMFGraphLockId = &XMFGraphLockId
+
+	}
+
+	// ------------- Optional header parameter "X-MFGraph-Fencing-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-MFGraph-Fencing-Token")]; found {
+		var XMFGraphFencingToken FenceHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-MFGraph-Fencing-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-MFGraph-Fencing-Token", valueList[0], &XMFGraphFencingToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int64"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-MFGraph-Fencing-Token", Err: err})
+			return
+		}
+
+		params.XMFGraphFencingToken = &XMFGraphFencingToken
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestoreProject(w, r, projectId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetProjectRestore operation middleware
+func (siw *ServerInterfaceWrapper) GetProjectRestore(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "project_id" -------------
+	var projectId ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project_id", r.PathValue("project_id"), &projectId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "operation_id" -------------
+	var operationId OperationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operation_id", r.PathValue("operation_id"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "operation_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetProjectRestoreParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProjectRestore(w, r, projectId, operationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RetryProjectRestore operation middleware
+func (siw *ServerInterfaceWrapper) RetryProjectRestore(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "project_id" -------------
+	var projectId ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project_id", r.PathValue("project_id"), &projectId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "operation_id" -------------
+	var operationId OperationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operation_id", r.PathValue("operation_id"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "operation_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RetryProjectRestoreParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	// ------------- Optional header parameter "X-MFGraph-Lock-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-MFGraph-Lock-Id")]; found {
+		var XMFGraphLockId LeaseIdHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-MFGraph-Lock-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-MFGraph-Lock-Id", valueList[0], &XMFGraphLockId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-MFGraph-Lock-Id", Err: err})
+			return
+		}
+
+		params.XMFGraphLockId = &XMFGraphLockId
+
+	}
+
+	// ------------- Optional header parameter "X-MFGraph-Fencing-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-MFGraph-Fencing-Token")]; found {
+		var XMFGraphFencingToken FenceHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-MFGraph-Fencing-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-MFGraph-Fencing-Token", valueList[0], &XMFGraphFencingToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int64"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-MFGraph-Fencing-Token", Err: err})
+			return
+		}
+
+		params.XMFGraphFencingToken = &XMFGraphFencingToken
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RetryProjectRestore(w, r, projectId, operationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetProjectTimeline operation middleware
+func (siw *ServerInterfaceWrapper) GetProjectTimeline(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "project_id" -------------
+	var projectId ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project_id", r.PathValue("project_id"), &projectId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetProjectTimelineParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProjectTimeline(w, r, projectId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2396,6 +3513,125 @@ func (siw *ServerInterfaceWrapper) GetSnapshotFile(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetSnapshotFile(w, r, snapshotId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PinSnapshot operation middleware
+func (siw *ServerInterfaceWrapper) PinSnapshot(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "snapshot_id" -------------
+	var snapshotId SnapshotId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "snapshot_id", r.PathValue("snapshot_id"), &snapshotId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "snapshot_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PinSnapshotParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PinSnapshot(w, r, snapshotId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListPins operation middleware
+func (siw *ServerInterfaceWrapper) ListPins(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "snapshot_id" -------------
+	var snapshotId SnapshotId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "snapshot_id", r.PathValue("snapshot_id"), &snapshotId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "snapshot_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListPinsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListPins(w, r, snapshotId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4405,6 +5641,17 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/workspaces/{workspace_id}/workstreams", wrapper.CreateWorkstream)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/workstreams/{workstream_id}/archive", wrapper.ArchiveWorkstream)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/workspaces/{workspace_id}/snapshots", wrapper.CreateSnapshot)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/projects/{project_id}/commits", wrapper.ListProjectCommits)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/projects/{project_id}/commits", wrapper.CreateProjectCommit)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/projects/{project_id}/commits/{commit_id}", wrapper.GetProjectCommit)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/projects/{project_id}/timeline", wrapper.GetProjectTimeline)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/projects/{project_id}/diff", wrapper.GetProjectDiff)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/projects/{project_id}/restore", wrapper.RestoreProject)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/projects/{project_id}/restore-operations/{operation_id}", wrapper.GetProjectRestore)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/projects/{project_id}/restore-operations/{operation_id}/retry", wrapper.RetryProjectRestore)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/snapshots/{snapshot_id}/pin", wrapper.PinSnapshot)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/snapshots/{snapshot_id}/pins", wrapper.ListPins)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/pins/{pin_id}", wrapper.DeletePin)
 
 	return m
 }
@@ -5315,6 +6562,124 @@ func (response UploadObjectdefaultJSONResponse) VisitUploadObjectResponse(w http
 	return err
 }
 
+type DeletePinRequestObject struct {
+	PinId  PinId `json:"pin_id"`
+	Params DeletePinParams
+}
+
+type DeletePinResponseObject interface {
+	VisitDeletePinResponse(w http.ResponseWriter) error
+}
+
+type DeletePin204Response struct {
+}
+
+func (response DeletePin204Response) VisitDeletePinResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeletePin400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response DeletePin400JSONResponse) VisitDeletePinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePin401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response DeletePin401JSONResponse) VisitDeletePinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePin403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeletePin403JSONResponse) VisitDeletePinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePin404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response DeletePin404JSONResponse) VisitDeletePinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePin409JSONResponse struct{ ConflictJSONResponse }
+
+func (response DeletePin409JSONResponse) VisitDeletePinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePin410JSONResponse struct{ GoneJSONResponse }
+
+func (response DeletePin410JSONResponse) VisitDeletePinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePindefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeletePindefaultJSONResponse) VisitDeletePinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateProjectRequestObject struct {
 	Params CreateProjectParams
 	Body   *CreateProjectJSONRequestBody
@@ -5498,6 +6863,1003 @@ type GetProjectdefaultJSONResponse struct {
 }
 
 func (response GetProjectdefaultJSONResponse) VisitGetProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProjectCommitsRequestObject struct {
+	ProjectId ProjectId `json:"project_id"`
+	Params    ListProjectCommitsParams
+}
+
+type ListProjectCommitsResponseObject interface {
+	VisitListProjectCommitsResponse(w http.ResponseWriter) error
+}
+
+type ListProjectCommits200JSONResponse ProjectTimeline
+
+func (response ListProjectCommits200JSONResponse) VisitListProjectCommitsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProjectCommits400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ListProjectCommits400JSONResponse) VisitListProjectCommitsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProjectCommits401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response ListProjectCommits401JSONResponse) VisitListProjectCommitsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProjectCommits403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListProjectCommits403JSONResponse) VisitListProjectCommitsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProjectCommits404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ListProjectCommits404JSONResponse) VisitListProjectCommitsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProjectCommits409JSONResponse struct{ ConflictJSONResponse }
+
+func (response ListProjectCommits409JSONResponse) VisitListProjectCommitsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProjectCommits410JSONResponse struct{ GoneJSONResponse }
+
+func (response ListProjectCommits410JSONResponse) VisitListProjectCommitsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProjectCommitsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListProjectCommitsdefaultJSONResponse) VisitListProjectCommitsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateProjectCommitRequestObject struct {
+	ProjectId ProjectId `json:"project_id"`
+	Params    CreateProjectCommitParams
+	Body      *CreateProjectCommitJSONRequestBody
+}
+
+type CreateProjectCommitResponseObject interface {
+	VisitCreateProjectCommitResponse(w http.ResponseWriter) error
+}
+
+type CreateProjectCommit201JSONResponse ProjectCommit
+
+func (response CreateProjectCommit201JSONResponse) VisitCreateProjectCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateProjectCommit400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CreateProjectCommit400JSONResponse) VisitCreateProjectCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateProjectCommit401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response CreateProjectCommit401JSONResponse) VisitCreateProjectCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateProjectCommit403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateProjectCommit403JSONResponse) VisitCreateProjectCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateProjectCommit404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response CreateProjectCommit404JSONResponse) VisitCreateProjectCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateProjectCommit409JSONResponse struct{ ConflictJSONResponse }
+
+func (response CreateProjectCommit409JSONResponse) VisitCreateProjectCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateProjectCommit410JSONResponse struct{ GoneJSONResponse }
+
+func (response CreateProjectCommit410JSONResponse) VisitCreateProjectCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateProjectCommitdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateProjectCommitdefaultJSONResponse) VisitCreateProjectCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectCommitRequestObject struct {
+	ProjectId ProjectId `json:"project_id"`
+	CommitId  CommitId  `json:"commit_id"`
+	Params    GetProjectCommitParams
+}
+
+type GetProjectCommitResponseObject interface {
+	VisitGetProjectCommitResponse(w http.ResponseWriter) error
+}
+
+type GetProjectCommit200JSONResponse ProjectCommit
+
+func (response GetProjectCommit200JSONResponse) VisitGetProjectCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectCommit400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response GetProjectCommit400JSONResponse) VisitGetProjectCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectCommit401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response GetProjectCommit401JSONResponse) VisitGetProjectCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectCommit403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetProjectCommit403JSONResponse) VisitGetProjectCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectCommit404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetProjectCommit404JSONResponse) VisitGetProjectCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectCommit409JSONResponse struct{ ConflictJSONResponse }
+
+func (response GetProjectCommit409JSONResponse) VisitGetProjectCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectCommit410JSONResponse struct{ GoneJSONResponse }
+
+func (response GetProjectCommit410JSONResponse) VisitGetProjectCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectCommitdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetProjectCommitdefaultJSONResponse) VisitGetProjectCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectDiffRequestObject struct {
+	ProjectId ProjectId `json:"project_id"`
+	Params    GetProjectDiffParams
+}
+
+type GetProjectDiffResponseObject interface {
+	VisitGetProjectDiffResponse(w http.ResponseWriter) error
+}
+
+type GetProjectDiff200JSONResponse ProjectDiff
+
+func (response GetProjectDiff200JSONResponse) VisitGetProjectDiffResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectDiff400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response GetProjectDiff400JSONResponse) VisitGetProjectDiffResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectDiff401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response GetProjectDiff401JSONResponse) VisitGetProjectDiffResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectDiff403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetProjectDiff403JSONResponse) VisitGetProjectDiffResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectDiff404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetProjectDiff404JSONResponse) VisitGetProjectDiffResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectDiff409JSONResponse struct{ ConflictJSONResponse }
+
+func (response GetProjectDiff409JSONResponse) VisitGetProjectDiffResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectDiff410JSONResponse struct{ GoneJSONResponse }
+
+func (response GetProjectDiff410JSONResponse) VisitGetProjectDiffResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectDiffdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetProjectDiffdefaultJSONResponse) VisitGetProjectDiffResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreProjectRequestObject struct {
+	ProjectId ProjectId `json:"project_id"`
+	Params    RestoreProjectParams
+	Body      *RestoreProjectJSONRequestBody
+}
+
+type RestoreProjectResponseObject interface {
+	VisitRestoreProjectResponse(w http.ResponseWriter) error
+}
+
+type RestoreProject200JSONResponse RestoreOperation
+
+func (response RestoreProject200JSONResponse) VisitRestoreProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreProject400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response RestoreProject400JSONResponse) VisitRestoreProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreProject401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response RestoreProject401JSONResponse) VisitRestoreProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreProject403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RestoreProject403JSONResponse) VisitRestoreProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreProject404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response RestoreProject404JSONResponse) VisitRestoreProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreProject409JSONResponse struct{ ConflictJSONResponse }
+
+func (response RestoreProject409JSONResponse) VisitRestoreProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreProject410JSONResponse struct{ GoneJSONResponse }
+
+func (response RestoreProject410JSONResponse) VisitRestoreProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreProjectdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response RestoreProjectdefaultJSONResponse) VisitRestoreProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectRestoreRequestObject struct {
+	ProjectId   ProjectId   `json:"project_id"`
+	OperationId OperationId `json:"operation_id"`
+	Params      GetProjectRestoreParams
+}
+
+type GetProjectRestoreResponseObject interface {
+	VisitGetProjectRestoreResponse(w http.ResponseWriter) error
+}
+
+type GetProjectRestore200JSONResponse RestoreOperation
+
+func (response GetProjectRestore200JSONResponse) VisitGetProjectRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectRestore400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response GetProjectRestore400JSONResponse) VisitGetProjectRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectRestore401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response GetProjectRestore401JSONResponse) VisitGetProjectRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectRestore403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetProjectRestore403JSONResponse) VisitGetProjectRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectRestore404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetProjectRestore404JSONResponse) VisitGetProjectRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectRestore409JSONResponse struct{ ConflictJSONResponse }
+
+func (response GetProjectRestore409JSONResponse) VisitGetProjectRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectRestore410JSONResponse struct{ GoneJSONResponse }
+
+func (response GetProjectRestore410JSONResponse) VisitGetProjectRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectRestoredefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetProjectRestoredefaultJSONResponse) VisitGetProjectRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RetryProjectRestoreRequestObject struct {
+	ProjectId   ProjectId   `json:"project_id"`
+	OperationId OperationId `json:"operation_id"`
+	Params      RetryProjectRestoreParams
+}
+
+type RetryProjectRestoreResponseObject interface {
+	VisitRetryProjectRestoreResponse(w http.ResponseWriter) error
+}
+
+type RetryProjectRestore200JSONResponse RestoreOperation
+
+func (response RetryProjectRestore200JSONResponse) VisitRetryProjectRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RetryProjectRestore400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response RetryProjectRestore400JSONResponse) VisitRetryProjectRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RetryProjectRestore401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response RetryProjectRestore401JSONResponse) VisitRetryProjectRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RetryProjectRestore403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RetryProjectRestore403JSONResponse) VisitRetryProjectRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RetryProjectRestore404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response RetryProjectRestore404JSONResponse) VisitRetryProjectRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RetryProjectRestore409JSONResponse struct{ ConflictJSONResponse }
+
+func (response RetryProjectRestore409JSONResponse) VisitRetryProjectRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RetryProjectRestore410JSONResponse struct{ GoneJSONResponse }
+
+func (response RetryProjectRestore410JSONResponse) VisitRetryProjectRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RetryProjectRestoredefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response RetryProjectRestoredefaultJSONResponse) VisitRetryProjectRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectTimelineRequestObject struct {
+	ProjectId ProjectId `json:"project_id"`
+	Params    GetProjectTimelineParams
+}
+
+type GetProjectTimelineResponseObject interface {
+	VisitGetProjectTimelineResponse(w http.ResponseWriter) error
+}
+
+type GetProjectTimeline200JSONResponse ProjectTimeline
+
+func (response GetProjectTimeline200JSONResponse) VisitGetProjectTimelineResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectTimeline400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response GetProjectTimeline400JSONResponse) VisitGetProjectTimelineResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectTimeline401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response GetProjectTimeline401JSONResponse) VisitGetProjectTimelineResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectTimeline403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetProjectTimeline403JSONResponse) VisitGetProjectTimelineResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectTimeline404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetProjectTimeline404JSONResponse) VisitGetProjectTimelineResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectTimeline409JSONResponse struct{ ConflictJSONResponse }
+
+func (response GetProjectTimeline409JSONResponse) VisitGetProjectTimelineResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectTimeline410JSONResponse struct{ GoneJSONResponse }
+
+func (response GetProjectTimeline410JSONResponse) VisitGetProjectTimelineResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectTimelinedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetProjectTimelinedefaultJSONResponse) VisitGetProjectTimelineResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -5870,6 +8232,255 @@ type GetSnapshotFiledefaultJSONResponse struct {
 }
 
 func (response GetSnapshotFiledefaultJSONResponse) VisitGetSnapshotFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PinSnapshotRequestObject struct {
+	SnapshotId SnapshotId `json:"snapshot_id"`
+	Params     PinSnapshotParams
+	Body       *PinSnapshotJSONRequestBody
+}
+
+type PinSnapshotResponseObject interface {
+	VisitPinSnapshotResponse(w http.ResponseWriter) error
+}
+
+type PinSnapshot201JSONResponse Pin
+
+func (response PinSnapshot201JSONResponse) VisitPinSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PinSnapshot400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response PinSnapshot400JSONResponse) VisitPinSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PinSnapshot401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response PinSnapshot401JSONResponse) VisitPinSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PinSnapshot403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response PinSnapshot403JSONResponse) VisitPinSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PinSnapshot404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response PinSnapshot404JSONResponse) VisitPinSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PinSnapshot409JSONResponse struct{ ConflictJSONResponse }
+
+func (response PinSnapshot409JSONResponse) VisitPinSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PinSnapshot410JSONResponse struct{ GoneJSONResponse }
+
+func (response PinSnapshot410JSONResponse) VisitPinSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PinSnapshotdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PinSnapshotdefaultJSONResponse) VisitPinSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPinsRequestObject struct {
+	SnapshotId SnapshotId `json:"snapshot_id"`
+	Params     ListPinsParams
+}
+
+type ListPinsResponseObject interface {
+	VisitListPinsResponse(w http.ResponseWriter) error
+}
+
+type ListPins200JSONResponse PinList
+
+func (response ListPins200JSONResponse) VisitListPinsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPins400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ListPins400JSONResponse) VisitListPinsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPins401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response ListPins401JSONResponse) VisitListPinsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPins403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListPins403JSONResponse) VisitListPinsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPins404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ListPins404JSONResponse) VisitListPinsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPins409JSONResponse struct{ ConflictJSONResponse }
+
+func (response ListPins409JSONResponse) VisitListPinsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPins410JSONResponse struct{ GoneJSONResponse }
+
+func (response ListPins410JSONResponse) VisitListPinsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPinsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListPinsdefaultJSONResponse) VisitListPinsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -9574,12 +12185,39 @@ type StrictServerInterface interface {
 	// UploadObject Upload a whole file into the workspace staging area (upload path)
 	// (PUT /api/v1/objects/{workspace_id})
 	UploadObject(ctx context.Context, request UploadObjectRequestObject) (UploadObjectResponseObject, error)
+	// DeletePin Release a pin
+	// (DELETE /api/v1/pins/{pin_id})
+	DeletePin(ctx context.Context, request DeletePinRequestObject) (DeletePinResponseObject, error)
 	// CreateProject Create a project (standalone deployments)
 	// (POST /api/v1/projects)
 	CreateProject(ctx context.Context, request CreateProjectRequestObject) (CreateProjectResponseObject, error)
 	// GetProject Get a project
 	// (GET /api/v1/projects/{project_id})
 	GetProject(ctx context.Context, request GetProjectRequestObject) (GetProjectResponseObject, error)
+	// ListProjectCommits List project versions
+	// (GET /api/v1/projects/{project_id}/commits)
+	ListProjectCommits(ctx context.Context, request ListProjectCommitsRequestObject) (ListProjectCommitsResponseObject, error)
+	// CreateProjectCommit Record a set of workspace snapshots
+	// (POST /api/v1/projects/{project_id}/commits)
+	CreateProjectCommit(ctx context.Context, request CreateProjectCommitRequestObject) (CreateProjectCommitResponseObject, error)
+	// GetProjectCommit Read a project version
+	// (GET /api/v1/projects/{project_id}/commits/{commit_id})
+	GetProjectCommit(ctx context.Context, request GetProjectCommitRequestObject) (GetProjectCommitResponseObject, error)
+	// GetProjectDiff Compare project versions
+	// (GET /api/v1/projects/{project_id}/diff)
+	GetProjectDiff(ctx context.Context, request GetProjectDiffRequestObject) (GetProjectDiffResponseObject, error)
+	// RestoreProject Restore selected workspaces
+	// (POST /api/v1/projects/{project_id}/restore)
+	RestoreProject(ctx context.Context, request RestoreProjectRequestObject) (RestoreProjectResponseObject, error)
+	// GetProjectRestore Read restore results
+	// (GET /api/v1/projects/{project_id}/restore-operations/{operation_id})
+	GetProjectRestore(ctx context.Context, request GetProjectRestoreRequestObject) (GetProjectRestoreResponseObject, error)
+	// RetryProjectRestore Retry failed workspaces
+	// (POST /api/v1/projects/{project_id}/restore-operations/{operation_id}/retry)
+	RetryProjectRestore(ctx context.Context, request RetryProjectRestoreRequestObject) (RetryProjectRestoreResponseObject, error)
+	// GetProjectTimeline Read project history
+	// (GET /api/v1/projects/{project_id}/timeline)
+	GetProjectTimeline(ctx context.Context, request GetProjectTimelineRequestObject) (GetProjectTimelineResponseObject, error)
 	// GetSnapshot Get snapshot metadata
 	// (GET /api/v1/snapshots/{snapshot_id})
 	GetSnapshot(ctx context.Context, request GetSnapshotRequestObject) (GetSnapshotResponseObject, error)
@@ -9589,6 +12227,12 @@ type StrictServerInterface interface {
 	// GetSnapshotFile Download a file of a snapshot
 	// (GET /api/v1/snapshots/{snapshot_id}/file)
 	GetSnapshotFile(ctx context.Context, request GetSnapshotFileRequestObject) (GetSnapshotFileResponseObject, error)
+	// PinSnapshot Retain a snapshot
+	// (POST /api/v1/snapshots/{snapshot_id}/pin)
+	PinSnapshot(ctx context.Context, request PinSnapshotRequestObject) (PinSnapshotResponseObject, error)
+	// ListPins List active pins
+	// (GET /api/v1/snapshots/{snapshot_id}/pins)
+	ListPins(ctx context.Context, request ListPinsRequestObject) (ListPinsResponseObject, error)
 	// RestoreSnapshot Restore a snapshot (or one path of it) onto a branch
 	// (POST /api/v1/snapshots/{snapshot_id}/restore)
 	RestoreSnapshot(ctx context.Context, request RestoreSnapshotRequestObject) (RestoreSnapshotResponseObject, error)
@@ -9866,6 +12510,33 @@ func (sh *strictHandler) UploadObject(w http.ResponseWriter, r *http.Request, wo
 	}
 }
 
+// DeletePin operation middleware
+func (sh *strictHandler) DeletePin(w http.ResponseWriter, r *http.Request, pinId PinId, params DeletePinParams) {
+	var request DeletePinRequestObject
+
+	request.PinId = pinId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeletePin(ctx, request.(DeletePinRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeletePin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeletePinResponseObject); ok {
+		if err := validResponse.VisitDeletePinResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // CreateProject operation middleware
 func (sh *strictHandler) CreateProject(w http.ResponseWriter, r *http.Request, params CreateProjectParams) {
 	var request CreateProjectRequestObject
@@ -9919,6 +12590,239 @@ func (sh *strictHandler) GetProject(w http.ResponseWriter, r *http.Request, proj
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetProjectResponseObject); ok {
 		if err := validResponse.VisitGetProjectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListProjectCommits operation middleware
+func (sh *strictHandler) ListProjectCommits(w http.ResponseWriter, r *http.Request, projectId ProjectId, params ListProjectCommitsParams) {
+	var request ListProjectCommitsRequestObject
+
+	request.ProjectId = projectId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListProjectCommits(ctx, request.(ListProjectCommitsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListProjectCommits")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListProjectCommitsResponseObject); ok {
+		if err := validResponse.VisitListProjectCommitsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateProjectCommit operation middleware
+func (sh *strictHandler) CreateProjectCommit(w http.ResponseWriter, r *http.Request, projectId ProjectId, params CreateProjectCommitParams) {
+	var request CreateProjectCommitRequestObject
+
+	request.ProjectId = projectId
+	request.Params = params
+
+	var body CreateProjectCommitJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateProjectCommit(ctx, request.(CreateProjectCommitRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateProjectCommit")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateProjectCommitResponseObject); ok {
+		if err := validResponse.VisitCreateProjectCommitResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetProjectCommit operation middleware
+func (sh *strictHandler) GetProjectCommit(w http.ResponseWriter, r *http.Request, projectId ProjectId, commitId CommitId, params GetProjectCommitParams) {
+	var request GetProjectCommitRequestObject
+
+	request.ProjectId = projectId
+	request.CommitId = commitId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetProjectCommit(ctx, request.(GetProjectCommitRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetProjectCommit")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetProjectCommitResponseObject); ok {
+		if err := validResponse.VisitGetProjectCommitResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetProjectDiff operation middleware
+func (sh *strictHandler) GetProjectDiff(w http.ResponseWriter, r *http.Request, projectId ProjectId, params GetProjectDiffParams) {
+	var request GetProjectDiffRequestObject
+
+	request.ProjectId = projectId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetProjectDiff(ctx, request.(GetProjectDiffRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetProjectDiff")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetProjectDiffResponseObject); ok {
+		if err := validResponse.VisitGetProjectDiffResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RestoreProject operation middleware
+func (sh *strictHandler) RestoreProject(w http.ResponseWriter, r *http.Request, projectId ProjectId, params RestoreProjectParams) {
+	var request RestoreProjectRequestObject
+
+	request.ProjectId = projectId
+	request.Params = params
+
+	var body RestoreProjectJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RestoreProject(ctx, request.(RestoreProjectRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RestoreProject")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RestoreProjectResponseObject); ok {
+		if err := validResponse.VisitRestoreProjectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetProjectRestore operation middleware
+func (sh *strictHandler) GetProjectRestore(w http.ResponseWriter, r *http.Request, projectId ProjectId, operationId OperationId, params GetProjectRestoreParams) {
+	var request GetProjectRestoreRequestObject
+
+	request.ProjectId = projectId
+	request.OperationId = operationId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetProjectRestore(ctx, request.(GetProjectRestoreRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetProjectRestore")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetProjectRestoreResponseObject); ok {
+		if err := validResponse.VisitGetProjectRestoreResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RetryProjectRestore operation middleware
+func (sh *strictHandler) RetryProjectRestore(w http.ResponseWriter, r *http.Request, projectId ProjectId, operationId OperationId, params RetryProjectRestoreParams) {
+	var request RetryProjectRestoreRequestObject
+
+	request.ProjectId = projectId
+	request.OperationId = operationId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RetryProjectRestore(ctx, request.(RetryProjectRestoreRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RetryProjectRestore")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RetryProjectRestoreResponseObject); ok {
+		if err := validResponse.VisitRetryProjectRestoreResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetProjectTimeline operation middleware
+func (sh *strictHandler) GetProjectTimeline(w http.ResponseWriter, r *http.Request, projectId ProjectId, params GetProjectTimelineParams) {
+	var request GetProjectTimelineRequestObject
+
+	request.ProjectId = projectId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetProjectTimeline(ctx, request.(GetProjectTimelineRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetProjectTimeline")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetProjectTimelineResponseObject); ok {
+		if err := validResponse.VisitGetProjectTimelineResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -10000,6 +12904,67 @@ func (sh *strictHandler) GetSnapshotFile(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetSnapshotFileResponseObject); ok {
 		if err := validResponse.VisitGetSnapshotFileResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PinSnapshot operation middleware
+func (sh *strictHandler) PinSnapshot(w http.ResponseWriter, r *http.Request, snapshotId SnapshotId, params PinSnapshotParams) {
+	var request PinSnapshotRequestObject
+
+	request.SnapshotId = snapshotId
+	request.Params = params
+
+	var body PinSnapshotJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PinSnapshot(ctx, request.(PinSnapshotRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PinSnapshot")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PinSnapshotResponseObject); ok {
+		if err := validResponse.VisitPinSnapshotResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListPins operation middleware
+func (sh *strictHandler) ListPins(w http.ResponseWriter, r *http.Request, snapshotId SnapshotId, params ListPinsParams) {
+	var request ListPinsRequestObject
+
+	request.SnapshotId = snapshotId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListPins(ctx, request.(ListPinsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPins")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListPinsResponseObject); ok {
+		if err := validResponse.VisitListPinsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
