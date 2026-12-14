@@ -12,7 +12,7 @@ generic (see [Module mode](../../docs/module-mode.md)), and
 | `module.env` | The static settings, `etc/module.env` in the bundle. |
 | `acceptance-m1.0a.sh` | The acceptance script of M1.0a, `scripts/acceptance-m1.0a.sh` in the bundle. |
 | `acceptance-m1.0a-diff.md` | The difference table, filled in beforehand by MFGraph, `scripts/acceptance-m1.0a-diff.md` in the bundle. |
-| `VERSION` | The module version: `0.2.0-dev` marks development after M1.0a (`0.1.0`); every milestone raises the minor version, `1.0.0` is the first stable version. |
+| `VERSION` | The module version: `0.1.1-dev` marks development after M1.0a (`0.1.0`) toward M1.0b. M1.x uses patch versions: M1.0a `0.1.0`, M1.0b `0.1.1`, M1.1 `0.1.2`; `0.2.0` is reserved for M2/the next major boundary, and `1.0.0` is the first stable version. |
 | `check_host_names.py` | CI check: the host's name and header prefix appear nowhere else, in any of the spellings its documentation lists (also concatenated, split across lines, in UTF-16); a line with `host-name-check: allow` is exempt. |
 | `test_check_host_names.py` | Tests of the check (CI and `make host-names-check` run them). |
 
@@ -22,8 +22,8 @@ generic (see [Module mode](../../docs/module-mode.md)), and
 writes to `dist/`:
 
 ```text
-mfgraph-0.2.0-dev-linux-amd64.tar.zst
-mfgraph-0.2.0-dev-linux-arm64.tar.zst
+mfgraph-0.1.1-dev-linux-amd64.tar.zst
+mfgraph-0.1.1-dev-linux-arm64.tar.zst
 sha256sums.txt
 BUILDINFO.txt
 ```
@@ -33,7 +33,7 @@ records the build:
 
 ```text
 module=mfgraph
-version=0.2.0-dev
+version=0.1.1-dev
 commit=<the commit, 40 hex digits; "-dirty" when built with local changes>
 go=go1.26.1
 source_date_epoch=1794787200
@@ -42,7 +42,7 @@ source_date_epoch=1794787200
 Each archive has the bundle root at its top level (no enclosing directory):
 
 ```text
-bin/mfgraph-server                 CGO_ENABLED=0, -trimpath, version 0.2.0-dev
+bin/mfgraph-server                 CGO_ENABLED=0, -trimpath, version 0.1.1-dev
 manifest.json
 BUILDINFO                          version, commit and Go version of the build
 etc/module.env

@@ -6,7 +6,7 @@ All notable changes will be documented here.
 
 ### CLI: the command is now `mfg`
 
-- The command-line tool is built as `bin/mfg` and installed as `mfg`; the source moved to `cmd/mfg`. There is no `mfgraph` command or alias (a deliberate 0.2.0 breaking change). The server remains `mfgraph-server`; the repository, module and `MFGRAPH_*` environment variables are unchanged. `mfg version`, `mfg help` and every usage/error string use the new name.
+- The command-line tool is built as `bin/mfg` and installed as `mfg`; the source moved to `cmd/mfg`. There is no `mfgraph` command or alias (a deliberate 0.1.1 breaking change). The server remains `mfgraph-server`; the repository, module and `MFGRAPH_*` environment variables are unchanged. `mfg version`, `mfg help` and every usage/error string use the new name.
 
 ### M1.0a module: the same binary as a module of a host platform
 

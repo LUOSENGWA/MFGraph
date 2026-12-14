@@ -88,7 +88,9 @@ mkdir -p data/objects
 MFGRAPH_STORAGE_ROOT=data/objects MFGRAPH_AUTH_TOKENS='dev-token-change-me-0000=alice' ./bin/mfgraph-server
 ```
 
-The command-line client is `./bin/mfg`; from 0.2.0 the old `mfgraph` command is gone (no alias). The server stays `mfgraph-server`.
+The command-line client is `./bin/mfg`; from 0.1.1 the old `mfgraph` command is gone (no alias). The server stays `mfgraph-server`.
+
+M1.x versions use `0.1.z` (M1.0a `0.1.0`, M1.0b `0.1.1`, M1.1 `0.1.2`); development builds use `-dev`, and a candidate may use `-rc.N`. `0.2.0` is reserved for M2/the next major boundary.
 
 The server listens on `127.0.0.1:8094` (`make run` does the same). In another terminal:
 

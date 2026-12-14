@@ -84,7 +84,7 @@ Migrations live in [`migrations/`](../migrations) and are applied by `mfgraph-se
 - `mysql/0013_gc_state.sql`
 - `mysql/0014_outbox_indexes_retention.sql`
 
-The 0.2.0 schema fills gaps 0005 and 0007 without changing any 0.1.0 checksum.
+The 0.1.1 schema fills gaps 0005 and 0007 without changing any 0.1.0 checksum.
 Legacy whole files keep their original key. New layouts use `blob_extents`
 ordered by workspace, whole-file SHA-256 and extent index. Offsets are relative
 to the physical object. Migration 0010 also tracks part versions, completion

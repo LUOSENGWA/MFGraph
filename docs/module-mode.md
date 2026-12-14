@@ -126,7 +126,7 @@ workspaces). An `Idempotency-Key` is replayed only to the actor that used it,
 with the same type: the same reference with another type gets
 `409 idempotency_key_reuse`.
 
-### Upgrade contract for 0.2.0
+### Upgrade contract for 0.1.1
 
 The host must strip client-supplied trusted headers and add the following
 claims **before** switching to a module that enforces this contract. Until
