@@ -77,7 +77,9 @@ func openTestDB(t *testing.T) *sql.DB {
 }
 
 var tables = []string{"projects", "principals", "workspaces", "workstreams", "branches", "snapshots", "snapshot_parents",
-	"blobs", "upload_sessions", "upload_parts", "workspace_usage", "outbox_events", "idempotency_keys"}
+	"workspace_locks", "lock_exclusive_active", "workspace_fencing", "derived_artifacts", "blob_extents", "packs", "chunks",
+	"project_commits", "project_commit_entries", "project_refs", "snapshot_pins", "project_restore_operations", "project_restore_entries",
+	"gc_state", "outbox_sequence", "blobs", "upload_sessions", "upload_parts", "workspace_usage", "outbox_events", "idempotency_keys"}
 
 // TestMySQLContract runs the repository contract tests (ports/porttest) on
 // MySQL 8.0 or seekdb. The subtests share one migrated database whose

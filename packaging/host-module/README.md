@@ -12,7 +12,7 @@ generic (see [Module mode](../../docs/module-mode.md)), and
 | `module.env` | The static settings, `etc/module.env` in the bundle. |
 | `acceptance-m1.0a.sh` | The acceptance script of M1.0a, `scripts/acceptance-m1.0a.sh` in the bundle. |
 | `acceptance-m1.0a-diff.md` | The difference table, filled in beforehand by MFGraph, `scripts/acceptance-m1.0a-diff.md` in the bundle. |
-| `VERSION` | The module version: `0.1.0` is M1.0a; every milestone raises the minor version, `1.0.0` is the first stable version. |
+| `VERSION` | The module version: `0.1.1-dev` marks development after M1.0a (`0.1.0`) toward M1.0b. M1.x uses patch versions: M1.0a `0.1.0`, M1.0b `0.1.1`, M1.1 `0.1.2`; `0.2.0` is reserved for M2/the next major boundary, and `1.0.0` is the first stable version. |
 | `check_host_names.py` | CI check: the host's name and header prefix appear nowhere else, in any of the spellings its documentation lists (also concatenated, split across lines, in UTF-16); a line with `host-name-check: allow` is exempt. |
 | `test_check_host_names.py` | Tests of the check (CI and `make host-names-check` run them). |
 
@@ -22,8 +22,8 @@ generic (see [Module mode](../../docs/module-mode.md)), and
 writes to `dist/`:
 
 ```text
-mfgraph-0.1.0-linux-amd64.tar.zst
-mfgraph-0.1.0-linux-arm64.tar.zst
+mfgraph-0.1.1-dev-linux-amd64.tar.zst
+mfgraph-0.1.1-dev-linux-arm64.tar.zst
 sha256sums.txt
 BUILDINFO.txt
 ```
@@ -33,7 +33,7 @@ records the build:
 
 ```text
 module=mfgraph
-version=0.1.0
+version=0.1.1-dev
 commit=<the commit, 40 hex digits; "-dirty" when built with local changes>
 go=go1.26.1
 source_date_epoch=1794787200
@@ -42,11 +42,11 @@ source_date_epoch=1794787200
 Each archive has the bundle root at its top level (no enclosing directory):
 
 ```text
-bin/mfgraph-server                 CGO_ENABLED=0, -trimpath, version 0.1.0
+bin/mfgraph-server                 CGO_ENABLED=0, -trimpath, version 0.1.1-dev
 manifest.json
 BUILDINFO                          version, commit and Go version of the build
 etc/module.env
-migrations/0001_workspaces.sql ... 0009_actor_types.sql   for audit only
+migrations/0001_workspaces.sql ... 0014_outbox_indexes_retention.sql   for audit only
 scripts/acceptance-m1.0a.sh
 scripts/acceptance-m1.0a-diff.md
 docs/events.md                     the event vocabulary (drift check)
@@ -215,7 +215,7 @@ response header `X-Request-Id`. Either header works.
 From the root of an unpacked bundle of the machine's platform:
 
 ```bash
-mkdir bundle && go run ./tools/bundle extract dist/mfgraph-0.1.0-linux-amd64.tar.zst bundle   # or: tar --zstd -xf ... -C bundle
+mkdir bundle && go run ./tools/bundle extract "dist/mfgraph-$(cat packaging/host-module/VERSION)-linux-amd64.tar.zst" bundle
 cd bundle
 SOCK=/run/agentteams/modules/mfgraph.sock DATADIR=/data/mfgraph \
 DSN='mfgraph:...@tcp(127.0.0.1:2881)/mfgraph' OPS_DSN='ops:...@tcp(127.0.0.1:2881)/ops' TOKEN=dev-token \
@@ -259,10 +259,10 @@ Differences from the host's template, because of the MFGraph API:
   identity headers or an actor that is not UTF-8, 404 for another project's
   resources, `/api/v1` and `/projects` (rows 3, 4), a restore and the
   data after a restart (row 8);
-- the outbox check (row 7) reads `ops.module_outbox` and checks the six
-  registered kinds: five are emitted, `mfgraph.snapshot_created` is
-  expected 0 times because M1.0a has no manual snapshot and no snapshot
-  before a restore.
+- the outbox check (row 7) checks the exact sequence of eight events in
+  `ops.module_outbox` and their envelopes against the documented catalog.
+  The M1.0a workflow exercises five event kinds. It creates no explicit
+  snapshot and acquires no lock.
 
 On a machine that is not Linux, build a bundle of its own platform first,
 for example `make bundle BUNDLE_PLATFORMS=darwin/arm64`.

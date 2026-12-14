@@ -16,7 +16,8 @@
 - **M1.0a module** — **done**: the same binary as a module process of a host platform ([module mode](module-mode.md)): Unix domain socket, identity headers and project containment, the [events](events.md) forwarded to the host's outbox table in order, actor types, the upload path `/objects/`, reproducible bundles. The module acceptance tests pass on MySQL 8.0 and seekdb next to the standalone ones; CI runs the acceptance script of the bundle.
 - **M1.0b**: chunk/pack (uncompressed), resumable and multipart upload (below `/uploads/`), presigned URLs and S3, locks/fencing (and the `lock` capability of the module), explicit snapshots and `mfgraph.snapshot_created`, GC, quotas, project commit, MCP, an outbox publisher for standalone deployments.
 - **M1.1**: hardening — roles, branches by name, a full CLI.
-- exit: 1 GiB upload without server-side buffering; no half snapshot after kill -9; two concurrent commits → one CAS win; lock fencing; GC never deletes committed snapshots; POSIX + S3 contract tests green.
+- **M1.x versions**: M1.0a `0.1.0`, M1.0b `0.1.1`, M1.1 `0.1.2`; development builds use `-dev` (a release candidate may use `-rc.N`). `0.2.0` is reserved for M2/the next major boundary, and `1.0.0` for the first stable version.
+- exit: 10 GiB resumable upload without buffering the file on the server (retain the 1 GiB regression). Verify the whole-file SHA-256, resume after a restart at 50%, and complete in under 30 seconds without rereading the object; no half snapshot after kill -9; two concurrent commits → one CAS win; lock fencing; GC never deletes committed snapshots; POSIX + S3 contract tests green.
 
 ### M1.0a: what it does
 

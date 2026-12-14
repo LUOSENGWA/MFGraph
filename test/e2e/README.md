@@ -61,13 +61,16 @@ before migration 0009: it builds the server of commit `dd5359e` (main) from
 the git history (`git archive`, then `go build` without network access),
 lets it create a project, a workspace, commits, an idempotent commit and a
 restore, and then checks this build: `/readyz` is 503 `schema_behind`
-before `migrate`, `migrate` applies only `0009_actor_types`, the old data is
+before `migrate`. Migration fills both gaps and applies the remaining files. Existing data is
 served and the old idempotent commit replayed, the schema equals that of a
 fresh installation, and the old server runs on the new schema only without
 `MFGRAPH_MIGRATE_ON_START`. Without the git history (a shallow clone) the
 test is skipped; CI checks out the full history and sets
 `MFGRAPH_E2E_REQUIRE_UPGRADE=1`, which makes that a failure.
-`MFGRAPH_E2E_UPGRADE_FROM` names another commit.
+`MFGRAPH_E2E_UPGRADE_FROM` names another commit for this case.
+`TestUpgradeFromModule010` independently builds the 0.1.0 release at
+`aad5f73`. Both cases check the backlog, staged bytes and the original
+file hash, and use read-only access to old content after rollback.
 
 Environment passed to the server: `MFGRAPH_HTTP_ADDR` (a free local port),
 `MFGRAPH_AUTH_TOKENS` (two principals, one with a plain-name actor reference

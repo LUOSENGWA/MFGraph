@@ -28,13 +28,16 @@ const (
 	EventBranchUpdated    = "mfgraph.branch_updated"
 	EventSnapshotRestored = "mfgraph.snapshot_restored"
 	EventSnapshotCreated  = "mfgraph.snapshot_created"
+	EventLockAcquired     = "mfgraph.lock_acquired"
+	EventLockReleased     = "mfgraph.lock_released"
+	EventLockExpired      = "mfgraph.lock_expired"
 )
 
 // EventKinds lists every registered event kind; EmittedEventKinds those the
 // first core slice emits.
 var (
 	EventKinds = []string{EventWorkspaceCreated, EventBranchCreated, EventCommitCreated, EventSnapshotRestored,
-		EventBranchUpdated, EventSnapshotCreated}
+		EventBranchUpdated, EventSnapshotCreated, EventLockAcquired, EventLockReleased, EventLockExpired}
 	EmittedEventKinds = []string{EventWorkspaceCreated, EventBranchCreated, EventCommitCreated, EventSnapshotRestored,
 		EventBranchUpdated}
 )

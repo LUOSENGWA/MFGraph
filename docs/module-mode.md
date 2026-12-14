@@ -112,21 +112,34 @@ info level, as in standalone mode.
 
 ## Authorization
 
-A request sees exactly the resources of its project: a workspace, branch,
-snapshot or file of another project gives `404 not_found`, the same response
-as for an ID that does not exist. A workspace is created in the project of
-the request: `project_id` of `POST /workspaces` must equal `<prefix>Project`
-(otherwise 404); MFGraph does not check that the project exists, which is
-the host's business. The module never answers `403`: whether a caller may
-read but not write a project is decided by the host before the request
-arrives. `/projects` and `/projects/{project_id}` answer 404 for every
-method, as unknown paths do.
+In 0.1.0, the host decides whether a caller may read or write a project
+before forwarding the request. The module checks that each resource belongs
+to the request's project. Requests for a workspace, branch, snapshot or file
+in another project return `404 not_found`, just like requests for unknown IDs.
+For `POST /workspaces`, `project_id` must match `<prefix>Project` or the
+module returns 404. The host is responsible for checking that the project
+exists. `/projects` and `/projects/{project_id}` return 404 for every method.
 
 The actor type is stored next to every actor reference MFGraph records
 (`author_type`, `on_behalf_of_type` of snapshots, `owner_type` of
 workspaces). An `Idempotency-Key` is replayed only to the actor that used it,
 with the same type: the same reference with another type gets
 `409 idempotency_key_reuse`.
+
+### Upgrade contract for 0.1.1
+
+The host must strip client-supplied trusted headers and add the following
+claims **before** switching to a module that enforces this contract. Until
+enforcement ships, keep the 0.1.0 host admission checks in place.
+
+| Input or condition | Required result |
+|---|---|
+| `<prefix>MFGraph-Capabilities` | A single comma-separated list of distinct `read`, `write`, `admin` grants. Missing, repeated or malformed headers and unknown or duplicate grants yield `401 unauthenticated` before resource lookup |
+| Credentials are valid but the project or resource is unknown, outside the request's project or otherwise hidden | `404 not_found` before checking the required capability |
+| The resource is visible but the caller's valid grants lack the required capability | `403 capability_denied`. Takeover, forced unlock and manual GC require `admin`. MCP checks each tool |
+| `<prefix>MFGraph-Quota-Bytes` | Workspace bytes. Absent means unlimited, zero means zero. Reject ambiguous or malformed values |
+| Quota lookup unavailable | Host refuses forwarding with 503. Module ledger unavailable also yields 503. Insufficient workspace balance yields 413 |
+| `X-MFGraph-Lock-Id` and `X-MFGraph-Fencing-Token` | Relay both unchanged. They originate at the client. Exclude credentials from logs and events |
 
 ## Uploads
 

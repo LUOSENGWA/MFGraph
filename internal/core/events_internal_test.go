@@ -31,8 +31,7 @@ func jsonFields(t reflect.Type) []string {
 }
 
 // TestEventVocabulary: docs/events.md lists exactly the registered event
-// kinds, in the order of ports.EventKinds, and for each emitted kind exactly
-// the fields of its data; the kind that is not emitted lists none.
+// kinds and their payload fields, including the agreed shapes for upcoming leases.
 func TestEventVocabulary(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("..", "..", "docs", "events.md"))
 	if err != nil {
@@ -69,6 +68,14 @@ func TestEventVocabulary(t *testing.T) {
 		var want []string
 		if data != nil {
 			emitted = append(emitted, k)
+		} else {
+			data = map[string]any{
+				ports.EventLockAcquired: lockAcquiredData{},
+				ports.EventLockReleased: lockReleasedData{},
+				ports.EventLockExpired:  lockExpiredData{},
+			}[k]
+		}
+		if data != nil {
 			want = jsonFields(reflect.TypeOf(data))
 		}
 		got := docFields[k]

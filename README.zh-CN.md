@@ -88,7 +88,9 @@ mkdir -p data/objects
 MFGRAPH_STORAGE_ROOT=data/objects MFGRAPH_AUTH_TOKENS='dev-token-change-me-0000=alice' ./bin/mfgraph-server
 ```
 
-命令行客户端是 `./bin/mfg`；0.2.0 起旧 `mfgraph` 命令移除（不保留别名），服务端仍是 `mfgraph-server`。
+命令行客户端是 `./bin/mfg`；0.1.1 起旧 `mfgraph` 命令移除（不保留别名），服务端仍是 `mfgraph-server`。
+
+M1.x 版本使用 `0.1.z`（M1.0a `0.1.0`、M1.0b `0.1.1`、M1.1 `0.1.2`）；开发包用 `-dev`，候选可用 `-rc.N`。`0.2.0` 留给 M2/下一个大边界。
 
 服务监听 `127.0.0.1:8094`（`make run` 做同样的事）。在另一个终端里：
 
