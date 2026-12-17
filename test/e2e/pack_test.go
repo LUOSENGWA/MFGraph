@@ -14,6 +14,36 @@ import (
 // The threshold is inclusive. The oversized file must keep its own extent.
 func TestPackedContent(t *testing.T) { testPackedContent(t, newEnv(t)) }
 
+func TestReusedPackSlices(t *testing.T) {
+	e := newEnv(t)
+	c := start(t, e).client(tokenA)
+	ws := c.createWorkspace(c.createProject("reuse").ProjectId)
+	id := ws.WorkspaceId
+	br := c.mainBranch(ws)
+	// In digest order the two new files have the same packed bytes as the first file.
+	first := c.commit(id, br.BranchId, br.Generation, put("pair", c.upload(id, "xy")))
+	second := c.commit(id, br.BranchId, first.Generation, put("x", c.upload(id, "x")), put("y", c.upload(id, "y")))
+	db, err := sql.Open("mysql", e["MFGRAPH_DB_DSN"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var packs, chunks int
+	err = db.QueryRow(`SELECT COUNT(DISTINCT p.pack_id), COUNT(c.chunk_hash)
+ FROM packs p JOIN chunks c USING(workspace_id,pack_id)
+ JOIN blob_extents x ON x.workspace_id=p.workspace_id AND x.storage_key=p.storage_key
+ AND x.blob_hash=c.chunk_hash AND x.offset_bytes=c.offset_bytes AND x.length_bytes=c.length_bytes
+ WHERE p.workspace_id=?`, id).Scan(&packs, &chunks)
+	if err != nil || packs != 1 || chunks != 3 {
+		t.Fatalf("expected one pack with three indexed slices, got %d packs, %d chunks: %v", packs, chunks, err)
+	}
+	for path, want := range map[string]string{"pair": "xy", "x": "x", "y": "y"} {
+		if r := c.file(second.SnapshotId, path, nil); r.status != 200 || string(r.body) != want {
+			t.Fatalf("%s: status %d, body %q", path, r.status, r.body)
+		}
+	}
+}
+
 func testPackedContent(t *testing.T, e env) {
 	s := start(t, e)
 	c := s.client(tokenA)
