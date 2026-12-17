@@ -145,12 +145,12 @@ func generationConflict(current int64) *Error {
 //     (reason missing_in_storage);
 //  4. tree.Apply builds the new tree, rewriting only the changed paths; a
 //     tree equal to the base is refused (no_changes);
-//  5. the new tree nodes are stored;
-//  6. one transaction inserts the snapshot and its parent, moves the
-//     branch head with a compare-and-swap on the expected generation,
-//     marks the blobs live, appends mfgraph.commit_created and
-//     mfgraph.branch_updated (reason commit) to the outbox and completes
-//     the idempotency record.
+//  5. the new tree nodes and immutable small-file packs are stored;
+//  6. one transaction moves the branch head with a compare-and-swap on the
+//     expected generation, inserts the snapshot and its parent, publishes
+//     the new pack extents, marks the blobs live, appends
+//     mfgraph.commit_created and mfgraph.branch_updated (reason commit)
+//     to the outbox and completes the idempotency record.
 //
 // A failure before step 5 leaves nothing behind; after it, unreferenced
 // tree nodes and objects remain for garbage collection. The database never
@@ -387,14 +387,8 @@ func (s *Service) record(ctx context.Context, p ports.Principal, ws ports.Worksp
 			return err
 		}
 		for _, w := range r.packs {
-			if err := s.d.Store.RecordPack(ctx, tx, ws.ID, w, now); err != nil {
+			if err := s.publishPack(ctx, tx, ws.ID, w, now); err != nil {
 				return err
-			}
-			for _, c := range w.Chunks {
-				e := ports.Extent{Key: w.Pack.Key, Offset: c.Offset, Length: c.Length, ChunkHash: c.Hash}
-				if _, err := s.d.Store.SetExtents(ctx, tx, ws.ID, c.Hash, ports.LayoutPack, []ports.Extent{e}, now); err != nil {
-					return err
-				}
 			}
 		}
 		if len(r.live) > 0 {
@@ -419,6 +413,28 @@ func (s *Service) record(ctx context.Context, p ports.Principal, ws ports.Worksp
 	}
 	s.eventsCommitted()
 	return result, nil
+}
+
+// publishPack indexes only the slices this transaction publishes. The object
+// was written before the transaction, so its hash, size and offsets stay fixed.
+func (s *Service) publishPack(ctx context.Context, tx ports.Tx, ws string, w ports.PackWrite, now int64) error {
+	published := make([]ports.PackChunk, 0, len(w.Chunks))
+	for _, c := range w.Chunks {
+		e := ports.Extent{Key: w.Pack.Key, Offset: c.Offset, Length: c.Length, ChunkHash: c.Hash}
+		ok, err := s.d.Store.SetExtents(ctx, tx, ws, c.Hash, ports.LayoutPack, []ports.Extent{e}, now)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue // Another commit already made this blob live.
+		}
+		published = append(published, c)
+	}
+	if len(published) == 0 {
+		return nil // GC can reclaim the object if no other writer uses it.
+	}
+	w.Chunks = published
+	return s.d.Store.RecordPack(ctx, tx, ws, w, now)
 }
 
 func rfc3339(us int64) string { return time.UnixMicro(us).UTC().Format("2006-01-02T15:04:05.000000Z") }

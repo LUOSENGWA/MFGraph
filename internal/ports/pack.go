@@ -20,7 +20,7 @@ type PackChunk struct {
 
 type PackWrite struct {
 	Pack   Pack
-	Chunks []PackChunk // offsets within the pack
+	Chunks []PackChunk // published slices at their original offsets, possibly with gaps
 }
 
 // PackRepo records the physical index. The commit transaction also replaces
