@@ -80,8 +80,19 @@ The storage prefix is fixed when the workspace is created; the database stores k
 1. Stage immutable content and record the whole-file SHA-256.
 2. Check the referenced objects and write the changed tree nodes. The root node is the manifest.
 3. Write immutable packs for eligible staged files.
-4. In one database transaction, advance the branch by compare-and-swap, insert the snapshot and parents, record packs, chunks and extents, mark blobs live and append outbox events.
-5. Leave unreferenced objects from failed commits for garbage collection.
+4. In one database transaction, advance the branch by compare-and-swap, insert the snapshot and parents, switch staged extents, index the published slices, mark blobs live and append outbox events.
+
+If another commit has already made a blob live, `SetExtents` returns `false`
+and the blob keeps its existing layout. Only newly published slices enter
+the index, at their original byte offsets. The pack's bytes, size and hash
+stay unchanged. Identical pack bytes can serve different file boundaries
+under the same pack ID.
+
+If no slice is published, the transaction skips both `packs` and `chunks`
+for that pack. A failed transaction also leaves no new metadata. A writer
+never deletes the object on either path because another snapshot may use
+it. Only a fully unreferenced pack is eligible for garbage collection after
+the grace period.
 
 There is no distributed transaction across DB and object storage. A commit is a **file/version correlation point**; workflow refs are observed, not transactional.
 
