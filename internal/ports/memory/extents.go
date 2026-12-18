@@ -44,9 +44,26 @@ func (s *Store) RecordPack(_ context.Context, tx ports.Tx, ws string, w ports.Pa
 		return err
 	}
 	k := blobKey{ws, w.Pack.Hash}
-	if _, ok := st.packs[k]; !ok {
+	existing, ok := st.packs[k]
+	if !ok {
 		w.Chunks = slices.Clone(w.Chunks)
 		st.packs[k] = w
+		return nil
 	}
+	// Identical pack bytes can have different file boundaries. Keep the
+	// original pack ID and add new slices, as the SQL adapter does.
+	seen := make(map[ports.PackChunk]bool, len(existing.Chunks))
+	for _, c := range existing.Chunks {
+		seen[c] = true
+	}
+	// The transaction shares the prior slice with the committed state.
+	existing.Chunks = slices.Clip(existing.Chunks)
+	for _, c := range w.Chunks {
+		if !seen[c] {
+			existing.Chunks = append(existing.Chunks, c)
+			seen[c] = true
+		}
+	}
+	st.packs[k] = existing
 	return nil
 }

@@ -84,7 +84,8 @@ Tree nodes go through the tree store (`internal/treestore`), which keeps the zst
 <storage_prefix>/                   # default: tenants/<tenant_id>/projects/<project_id>/workspaces/<workspace_id>
   objects/<hh>/<sha256>             # whole-file content (frozen)
   tree/<hh>/<sha256>.json.zst       # tree nodes: zstd of the canonical bytes (frozen)
-  packs/<pack_id>.pack              # later slice
+  chunks/<sha256>                   # SHA-256 of one fixed chunk
+  packs/<sha256>.pack               # SHA-256 of the uncompressed pack
   uploads/<upload_id>/              # later slice
   derived/<source_hash>/<kind>/
   trash/<yyyy>/<mm>/
@@ -94,11 +95,22 @@ The storage prefix is fixed when the workspace is created; the database stores k
 
 ## Commit protocol
 
-1. write content objects (immutable; whole-file `sha256`);
-2. write pack files (optional);
-3. write tree nodes (hash-addressed; the root node **is** the manifest);
-4. DB transaction: snapshot (`root_tree_hash`) + parents + branch CAS + outbox — no bulk `snapshot_entries` write;
-5. orphan objects are GC'd (see GC below).
+1. Stage immutable content and record the whole-file SHA-256.
+2. Check the referenced objects and write the changed tree nodes. The root node is the manifest.
+3. Write immutable packs for eligible staged files.
+4. In one database transaction, advance the branch by compare-and-swap, insert the snapshot and parents, switch staged extents, index the published slices, mark blobs live and append outbox events.
+
+If another commit has already made a blob live, `SetExtents` returns `false`
+and the blob keeps its existing layout. Only newly published slices enter
+the index, at their original byte offsets. The pack's bytes, size and hash
+stay unchanged. Identical pack bytes can serve different file boundaries
+under the same pack ID.
+
+If no slice is published, the transaction skips both `packs` and `chunks`
+for that pack. A failed transaction also leaves no new metadata. A writer
+never deletes the object on either path because another snapshot may use
+it. Only a fully unreferenced pack is eligible for garbage collection after
+the grace period.
 
 There is no distributed transaction across DB and object storage. A commit is a **file/version correlation point**; workflow refs are observed, not transactional.
 
