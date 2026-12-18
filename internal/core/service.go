@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/LUOSENGWA/MFGraph/internal/contenthash"
+	"github.com/LUOSENGWA/MFGraph/internal/layout"
 	"github.com/LUOSENGWA/MFGraph/internal/pathx"
 	"github.com/LUOSENGWA/MFGraph/internal/ports"
 	"github.com/LUOSENGWA/MFGraph/internal/tree"
@@ -40,6 +41,10 @@ type Config struct {
 	StorageBackendID string
 	// MaxUploadBytes bounds one upload (file_too_large above it).
 	MaxUploadBytes int64
+	// SmallFileBytes bounds a file packed during commit. Use a negative
+	// threshold to exercise the whole-file-only compatibility path.
+	SmallFileBytes int64
+	PackBytes      int64
 	// MaxCommitChanges bounds the changes of one commit.
 	MaxCommitChanges int
 	// IdempotencyTTL is how long an idempotency record is kept.
@@ -87,6 +92,18 @@ func New(cfg Config, d Deps) (*Service, error) {
 	}
 	if cfg.StorageBackendID == "" {
 		cfg.StorageBackendID = DefaultStorageBackendID
+	}
+	if cfg.SmallFileBytes == 0 {
+		cfg.SmallFileBytes = layout.DefaultSmallFile
+	}
+	if cfg.SmallFileBytes < 0 {
+		cfg.SmallFileBytes = 0
+	}
+	if cfg.PackBytes == 0 {
+		cfg.PackBytes = layout.DefaultPack
+	}
+	if cfg.SmallFileBytes > layout.MaxChunk || cfg.PackBytes < cfg.SmallFileBytes || cfg.PackBytes > 256<<20 {
+		return nil, fmt.Errorf("core: invalid pack limits")
 	}
 	if cfg.MaxUploadBytes <= 0 {
 		cfg.MaxUploadBytes = DefaultMaxUploadBytes
