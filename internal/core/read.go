@@ -6,6 +6,9 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
+
+	"github.com/LUOSENGWA/MFGraph/internal/storagekey"
 
 	"github.com/LUOSENGWA/MFGraph/internal/contenthash"
 	"github.com/LUOSENGWA/MFGraph/internal/layout"
@@ -104,7 +107,7 @@ func (s *Service) ListTree(ctx context.Context, p ports.Principal, snapshotID, d
 	if err != nil {
 		return TreeListing{}, err
 	}
-	g := s.getter(ws.ID)
+	g := s.getter(ws)
 	e, segs := tree.Entry{Type: tree.TypeDir, Hash: snap.RootTreeHash}, []string(nil)
 	if dir != "" {
 		if e, segs, err = tree.LookupPath(ctx, g, snap.RootTreeHash, raw, nfc); err != nil {
@@ -183,7 +186,7 @@ func (s *Service) GetFile(ctx context.Context, p ports.Principal, snapshotID, pa
 	if err != nil {
 		return nil, err
 	}
-	e, segs, err := tree.LookupPath(ctx, s.getter(ws.ID), snap.RootTreeHash, raw, nfc)
+	e, segs, err := tree.LookupPath(ctx, s.getter(ws), snap.RootTreeHash, raw, nfc)
 	if err != nil {
 		if errors.Is(err, tree.ErrPathNotFound) {
 			return nil, notFound("path")
@@ -252,7 +255,7 @@ func (s *Service) Diff(ctx context.Context, p ports.Principal, snapshotID, baseI
 		}
 		baseRoot = b.RootTreeHash
 	}
-	items, more, err := tree.Diff(ctx, s.getter(ws.ID), baseRoot, target.RootTreeHash, after, limit)
+	items, more, err := tree.Diff(ctx, s.getter(ws), baseRoot, target.RootTreeHash, after, limit)
 	if err != nil {
 		return DiffResult{}, mapErr(err, "tree node")
 	}
@@ -261,4 +264,33 @@ func (s *Service) Diff(ctx context.Context, p ports.Principal, snapshotID, baseI
 		out.NextCursor = encodeCursor(cursorDiff, items[len(items)-1].Path)
 	}
 	return out, nil
+}
+
+// SignedURL returns an empty URL when the caller must use the file proxy.
+// A pack must never be exposed, even when only one slice is referenced.
+func (f *File) SignedURL(ctx context.Context, ttl time.Duration) (string, error) {
+	src := f.s.source(f.ws)
+	signer, ok := src.Objects.(ports.DownloadSigner)
+	if !ok {
+		return "", nil
+	}
+	b, err := f.s.d.Store.GetBlob(ctx, nil, f.ws.ID, f.Entry.Hash)
+	if err == nil && b.Size != f.Entry.Size {
+		err = ports.ErrInvalidLayout
+	}
+	if err == nil && b.Chunking != "" && b.Chunking != ports.LayoutWhole {
+		return "", nil
+	}
+	var es []ports.Extent
+	if err == nil {
+		es, err = src.Check(ctx, b)
+	}
+	if layout.Missing(err) {
+		return "", blobMissing(ReasonMissingInStorage, "the file is missing or damaged", []string{f.Entry.Hash.String()})
+	}
+	if err != nil {
+		return "", mapErr(err, "object")
+	}
+	u, err := signer.DownloadURL(ctx, storagekey.Join(src.Prefix, es[0].Key), es[0].Version, ttl)
+	return u, mapErr(err, "download")
 }

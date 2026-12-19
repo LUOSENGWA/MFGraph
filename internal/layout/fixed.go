@@ -41,7 +41,15 @@ func WriteFixed(ctx context.Context, objects ports.BlobStore, prefix string, src
 		if _, e := objects.PutIfAbsent(ctx, storagekey.Join(prefix, key), bytes.NewReader(buf[:n]), int64(n), h); e != nil {
 			return empty, nil, e
 		}
-		es = append(es, ports.Extent{Key: key, Length: int64(n), ChunkHash: h})
+		var version string
+		if v, ok := objects.(ports.VersionedStore); ok {
+			info, err := v.StatVersion(ctx, storagekey.Join(prefix, key), "")
+			if err != nil {
+				return empty, nil, err
+			}
+			version = info.VersionID
+		}
+		es = append(es, ports.Extent{Key: key, Version: version, Length: int64(n), ChunkHash: h})
 		limit -= int64(n)
 		if err != nil {
 			break
