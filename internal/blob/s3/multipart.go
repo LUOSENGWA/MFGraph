@@ -47,7 +47,10 @@ func (s *Store) probeMultipart(ctx context.Context, key string) error {
 	if err != nil {
 		return err
 	}
-	return s.AbortMultipart(ctx, key, id)
+	// The caller may have timed out while the service created the probe.
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+	defer cancel()
+	return s.AbortMultipart(cleanup, key, id)
 }
 
 func (s *Store) PartURL(ctx context.Context, key, id string, number int, ttl time.Duration) (string, error) {

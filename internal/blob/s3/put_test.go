@@ -2,6 +2,7 @@ package s3
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -132,5 +133,32 @@ func TestSmallTreeNodeSinglePut(t *testing.T) {
 		if err != nil || created != want || puts.Load() != 1 {
 			t.Fatalf("created=%v want=%v puts=%d err=%v", created, want, puts.Load(), err)
 		}
+	}
+}
+
+func TestCanceledProbeRemovesOnlyItsVersion(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var deleted atomic.Bool
+	s := requestStore(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPut:
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.Header().Set("X-Amz-Version-Id", "probe")
+		case http.MethodHead:
+			cancel()
+			w.WriteHeader(http.StatusForbidden)
+		case http.MethodDelete:
+			if r.URL.Query().Get("versionId") == "probe" && strings.HasPrefix(r.URL.Path, "/test-bucket/.mfgraph-check/") {
+				deleted.Store(true)
+			}
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Errorf("unexpected %s", r.Method)
+			w.WriteHeader(http.StatusForbidden)
+		}
+	})
+	if err := s.Check(ctx); err == nil || !deleted.Load() {
+		t.Fatalf("probe err=%v, exact version deleted=%v", err, deleted.Load())
 	}
 }

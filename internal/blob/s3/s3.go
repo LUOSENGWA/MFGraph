@@ -336,7 +336,7 @@ func (s *Store) Check(ctx context.Context) error {
 	if err != nil {
 		return storageErr(err)
 	}
-	body, err := s.Get(ctx, key, 1, 1)
+	body, err := s.GetVersion(ctx, key, i.VersionID, 1, 1)
 	if err == nil {
 		b, readErr := io.ReadAll(io.LimitReader(body, 2))
 		err = errors.Join(readErr, body.Close())
@@ -348,7 +348,10 @@ func (s *Store) Check(ctx context.Context) error {
 		s.versioned.Store(i.VersionID != "" && i.VersionID != "null")
 		err = s.probeMultipart(ctx, key+"/multipart")
 	}
-	rmErr := s.client.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{VersionID: i.VersionID})
+	// A disconnected readiness client must not strand the probe version.
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+	defer cancel()
+	rmErr := s.client.RemoveObject(cleanup, s.bucket, key, minio.RemoveObjectOptions{VersionID: i.VersionID})
 	return storageErr(errors.Join(err, rmErr))
 }
 
