@@ -106,14 +106,13 @@ type BlobStore interface {
 	PutIfAbsent(ctx context.Context, key string, r io.Reader, size int64, h contenthash.Hash) (created bool, err error)
 
 	// PutStream stores the bytes read from r, to its end, under the key
-	// keyOf returns for their hash. The bytes are hashed while they are
-	// written to a temporary object below the key prefix tmpDir (on the same
-	// backend, so that they are written once and then moved to the key),
-	// and memory use does not grow with the size. More than maxSize bytes
-	// give ErrTooLarge; a hash other than expected (if expected is not zero)
-	// gives ErrHashMismatch; in both cases nothing is stored. If an intact
-	// object exists under the key, the temporary object is discarded and
-	// created is false. info has the key, size and hash of the object.
+	// keyOf returns for their hash. Backends verify the bytes before
+	// publication with bounded memory. They may stage a temporary object
+	// under tmpDir or publish a fully verified buffer directly. More than
+	// maxSize bytes give ErrTooLarge. A mismatch with a nonzero expected
+	// hash gives ErrHashMismatch. Neither error publishes the object.
+	// An intact existing object is kept and created is false. info has
+	// the key, size and hash of the object.
 	PutStream(ctx context.Context, tmpDir string, r io.Reader, maxSize int64, expected contenthash.Hash,
 		keyOf func(contenthash.Hash) string) (info ObjectInfo, created bool, err error)
 
