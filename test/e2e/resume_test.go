@@ -150,6 +150,25 @@ func testResumable(t *testing.T, backend, scenario string) {
 		parts = append(parts, putPart(link))
 	}
 	complete := gen.CompleteUploadBody{Parts: parts}
+	db, err := sql.Open("mysql", e["MFGRAPH_DB_DSN"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if scenario == "small" {
+		killDuringCompletion(t, s, db, ws, ticket.UploadId, complete)
+		s = start(t, e)
+		c = s.client(tokenA)
+		var frozen gen.UploadStatus
+		c.expect(c.json("GET", path, nil, nil), "after interrupted completion", 200, &frozen)
+		if frozen.Status != "completing" || len(frozen.Uploaded) != total || len(frozen.Missing) != 0 {
+			t.Fatalf("frozen manifest did not survive restart: %+v", frozen)
+		}
+		var reserved int64
+		if err := db.QueryRow("SELECT reserved_bytes FROM workspace_usage WHERE workspace_id=?", ws).Scan(&reserved); err != nil || reserved != size {
+			t.Fatalf("interrupted reservation: %d, %v", reserved, err)
+		}
+	}
 	var receipt gen.UploadReceipt
 	c.expect(c.json("POST", path+"/complete", complete, nil), "complete", 200, &receipt)
 	if receipt.ContentHash != expected || !receipt.Staged || receipt.SizeBytes != size {
@@ -159,15 +178,10 @@ func testResumable(t *testing.T, backend, scenario string) {
 	s = start(t, e)
 	c = s.client(tokenA)
 	var replay gen.UploadReceipt
-	c.expect(c.json("POST", path+"/complete", complete, nil), "replay after second crash", 200, &replay)
+	c.expect(c.json("POST", path+"/complete", complete, nil), "replay after restart", 200, &replay)
 	if replay != receipt {
 		t.Fatal("completed receipt changed on replay")
 	}
-	db, err := sql.Open("mysql", e["MFGRAPH_DB_DSN"])
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
 	var used, reserved int64
 	var head string
 	if err := db.QueryRow("SELECT used_bytes,reserved_bytes FROM workspace_usage WHERE workspace_id=?", ws).Scan(&used, &reserved); err != nil || used != size+int64(len(contentA+contentB)) || reserved != 0 {

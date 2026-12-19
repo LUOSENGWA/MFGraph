@@ -29,6 +29,43 @@ func killServer(t *testing.T, s *server) {
 	s.stopped = true
 }
 
+// Block settlement on the real ledger row. Once the frozen manifest is
+// durable, the server can be killed without racing a successful commit.
+func killDuringCompletion(t *testing.T, s *server, db *sql.DB, ws, id string, body gen.CompleteUploadBody) {
+	t.Helper()
+	wire, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	var reserved int64
+	if err := tx.QueryRow("SELECT reserved_bytes FROM workspace_usage WHERE workspace_id=? FOR UPDATE", ws).Scan(&reserved); err != nil || reserved == 0 {
+		t.Fatalf("lock reservation: %d, %v", reserved, err)
+	}
+	done := duringRequest(t, s, "POST", "/api/v1/uploads/"+id+"/complete", bytes.NewReader(wire))
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+		var state string
+		if err := db.QueryRow("SELECT status FROM upload_sessions WHERE upload_id=?", id).Scan(&state); err != nil {
+			t.Fatal(err)
+		}
+		if state == "completing" {
+			killServer(t, s)
+			<-done
+			return
+		}
+		select {
+		case <-done:
+			t.Fatalf("completion returned before the manifest was frozen: %s", state)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	t.Fatal("timed out waiting for a frozen manifest")
+}
+
 func duringRequest(t *testing.T, s *server, method, path string, body io.Reader) <-chan struct{} {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
