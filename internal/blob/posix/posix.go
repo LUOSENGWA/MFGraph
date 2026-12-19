@@ -255,6 +255,7 @@ func (s *Store) PutIfAbsent(ctx context.Context, key string, r io.Reader, size i
 	}
 	hasher := contenthash.NewHasher()
 	n, over, err := ports.ReadLimited(ctxReader{ctx, r}, io.MultiWriter(tmp, hasher), size)
+	s.log.DebugContext(ctx, "POSIX write", "bytes", n)
 	switch {
 	case err != nil:
 		discard(tmp)
@@ -295,6 +296,7 @@ func (s *Store) PutStream(ctx context.Context, tmpDir string, r io.Reader, maxSi
 	}
 	hasher := contenthash.NewHasher()
 	n, over, err := ports.ReadLimited(ctxReader{ctx, r}, io.MultiWriter(tmp, hasher), maxSize)
+	s.log.DebugContext(ctx, "POSIX write", "bytes", n)
 	if err != nil {
 		discard(tmp)
 		return ports.ObjectInfo{}, false, err
@@ -329,10 +331,21 @@ func (s *Store) PutStream(ctx context.Context, tmpDir string, r io.Reader, maxSi
 // readCloser reads a section of a file and closes the file.
 type readCloser struct {
 	io.Reader
-	f *os.File
+	f   *os.File
+	log *slog.Logger
+	n   int64
 }
 
-func (r readCloser) Close() error { return r.f.Close() }
+func (r *readCloser) Read(dst []byte) (int, error) {
+	n, err := r.Reader.Read(dst)
+	r.n += int64(n)
+	return n, err
+}
+
+func (r *readCloser) Close() error {
+	r.log.Debug("POSIX read", "bytes", r.n)
+	return r.f.Close()
+}
 
 // Get implements ports.BlobStore.
 func (s *Store) Get(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error) {
@@ -364,7 +377,7 @@ func (s *Store) Get(ctx context.Context, key string, offset, length int64) (io.R
 	if length >= 0 && length < n {
 		n = length
 	}
-	return readCloser{Reader: io.NewSectionReader(f, offset, n), f: f}, nil
+	return &readCloser{Reader: io.NewSectionReader(f, offset, n), f: f, log: s.log}, nil
 }
 
 // Stat implements ports.BlobStore.

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -58,18 +59,21 @@ func TestModuleMissingLedger(t *testing.T) {
 }
 
 func TestModuleUpload(t *testing.T) {
-	t.Run("small", func(t *testing.T) { moduleUpload(t, 2) })
+	t.Run("small", func(t *testing.T) { moduleUpload(t, 2, "whole") })
 	if os.Getenv("MFGRAPH_E2E_LARGE_RESUME") == "1" {
 		for _, n := range []int{64, 640} {
-			t.Run(fmt.Sprintf("%dGiB", n/64), func(t *testing.T) { moduleUpload(t, n) })
+			t.Run(fmt.Sprintf("%dGiB", n/64), func(t *testing.T) { moduleUpload(t, n, "whole") })
 		}
+		t.Run("10GiB-fixed", func(t *testing.T) { moduleUpload(t, 640, "fixed") })
 	}
 }
 
-func moduleUpload(t *testing.T, count int) {
+func moduleUpload(t *testing.T, count int, layout string) {
 	m := newModuleEnv(t)
 	m.migrate()
-	s := m.start(nil)
+	debug := env{"MFGRAPH_LOG_LEVEL": "debug"}
+	s := m.start(debug)
+	var logBefore string
 	actor := defaultClaims(projP)
 	ws, br := s.workspace(actor)
 	const size = 16 << 20
@@ -82,7 +86,11 @@ func moduleUpload(t *testing.T, count int) {
 	}
 	start := time.Now()
 	var u gen.UploadTicket
-	s.expect(s.json(actor, "POST", route, map[string]any{"path": "large.bin", "size_bytes": total}), "reserve", 201, &u)
+	init := map[string]any{"path": "large.bin", "size_bytes": total}
+	if layout == "fixed" {
+		init["chunking"] = layout
+	}
+	s.expect(s.json(actor, "POST", route, init), "reserve", 201, &u)
 	if u.PartSize != size || u.TotalParts != count || u.Mode != "proxy" {
 		t.Fatal("wrong transport parameters")
 	}
@@ -104,7 +112,8 @@ func moduleUpload(t *testing.T, count int) {
 	for i := 0; i < count; i++ {
 		if i == count/2 {
 			s.kill()
-			s = m.start(nil)
+			logBefore = s.logs.String()
+			s = m.start(debug)
 			var st gen.UploadStatus
 			s.expect(s.json(actor, "GET", path, nil), "resume after kill", 200, &st)
 			if st.VerifiedBytes != int64(i*size) || len(st.Uploaded) != i || len(st.Missing) != count-i {
@@ -140,11 +149,43 @@ func moduleUpload(t *testing.T, count int) {
 	if receipt != replay {
 		t.Fatal("receipt changed")
 	}
+	var keys int
+	if err := m.db.QueryRow("SELECT COUNT(DISTINCT storage_key) FROM blob_extents WHERE workspace_id=? AND blob_hash=?", ws, strings.TrimPrefix(expected, "sha256:")).Scan(&keys); err != nil {
+		t.Fatal(err)
+	}
+	if layout == "fixed" && keys != count || layout == "whole" && keys != 1 {
+		t.Fatalf("unexpected extent count for %s: %d", layout, keys)
+	}
 	parts[0].Etag = "changed"
 	s.expect(s.json(actor, "POST", path+"/complete", body), "different manifest", 409, nil)
+	// Sum actual bytes read and written at the POSIX adapter before any
+	// snapshot or client download. Disk cache effects are not counted.
+	var readBytes, writtenBytes int64
+	for line := range strings.SplitSeq(logBefore+s.logs.String(), "\n") {
+		if !strings.Contains(line, "POSIX ") {
+			continue
+		}
+		var row struct {
+			Msg   string
+			Bytes int64
+		}
+		if err := json.Unmarshal([]byte(line), &row); err != nil {
+			t.Fatal(err)
+		}
+		switch row.Msg {
+		case "POSIX read":
+			readBytes += row.Bytes
+		case "POSIX write":
+			writtenBytes += row.Bytes
+		}
+	}
+	t.Logf("POSIX before commit read_bytes=%d write_bytes=%d", readBytes, writtenBytes)
+	if readBytes != total || writtenBytes != 2*total {
+		t.Fatal("unexpected storage I/O")
+	}
 	r, snap := s.commit(actor, ws, br, 1, "", putChange("large.bin", receipt.ContentHash))
 	s.expect(r, "commit", 201, nil)
-	t.Logf("bytes=%d parts=%d sent_once=%d complete=%s elapsed_to_commit=%s hash=%s", total, count, len(parts), finish, time.Since(start), expected)
+	t.Logf("layout=%s bytes=%d parts=%d keys=%d sent_once=%d complete=%s elapsed_to_commit=%s hash=%s", layout, total, count, keys, len(parts), finish, time.Since(start), expected)
 	req, err := http.NewRequest("GET", modBase+"/snapshots/"+snap+"/file?path=large.bin", nil)
 	if err != nil {
 		t.Fatal(err)
