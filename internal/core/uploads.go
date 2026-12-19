@@ -319,9 +319,8 @@ func (s *Service) UploadURLs(ctx context.Context, p ports.Principal, id string, 
 // For a live relay session the ledger identifies the accepted ETags and an
 // exact directory listing verifies which of those parts still exist.
 func (s *Service) currentParts(ctx context.Context, ws ports.Workspace, u ports.Upload) ([]ports.Part, *ports.Part, error) {
-	if u.NativeID != "" && !u.Terminal() && u.Status != ports.UploadCompleting {
-		parts, err := s.directParts(ctx, ws, u)
-		return parts, nil, err
+	if u.NativeID != "" && !u.Terminal() {
+		return s.directParts(ctx, ws, u)
 	}
 	parts, err := s.d.Store.UploadParts(ctx, nil, u.ID)
 	if err != nil || u.NativeID != "" || u.Terminal() || len(parts) == 0 {
@@ -369,8 +368,8 @@ func (s *Service) UploadStatus(ctx context.Context, p ports.Principal, id string
 	}
 	if err == nil && lost != nil && u.Status == ports.UploadCompleting {
 		u, err = s.reopenUpload(ctx, ws, u, lost)
-		if err == nil && u.Terminal() {
-			parts, err = s.d.Store.UploadParts(ctx, nil, u.ID)
+		if err == nil {
+			parts, _, err = s.currentParts(ctx, ws, u)
 		}
 	}
 	if err != nil {

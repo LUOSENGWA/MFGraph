@@ -7,7 +7,6 @@ import (
 	"errors"
 	"hash"
 	"io"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -39,42 +38,57 @@ func saveDigest(u *ports.Upload, h hash.Hash, n int64) error {
 	return nil
 }
 
-func (s *Service) directParts(ctx context.Context, ws ports.Workspace, u ports.Upload) ([]ports.Part, error) {
-	objects := s.backend(ws).Objects
-	dir := sessionDir(ws, u.ID)
-	var parts []ports.Part
-	cached, err := s.d.Store.UploadParts(ctx, nil, u.ID)
-	if err != nil {
-		return nil, err
+// A live session follows current versions, even if a replacement has the
+// same ETag. Once frozen, a newer PUT or delete marker cannot change the
+// accepted bytes. Only a missing pinned version permits another upload.
+func (s *Service) directParts(ctx context.Context, ws ports.Workspace, u ports.Upload) ([]ports.Part, *ports.Part, error) {
+	store, ok := s.backend(ws).Objects.(ports.StagingStore)
+	if !ok {
+		return nil, nil, ports.ErrStorageUnavailable
 	}
-	err = objects.Walk(ctx, dir, func(info ports.ObjectInfo) error {
+	dir := sessionDir(ws, u.ID)
+	frozen := u.Status == ports.UploadCompleting
+	var pinned []ports.Part
+	if frozen {
+		var err error
+		pinned, err = s.d.Store.UploadParts(ctx, nil, u.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(pinned) != u.Total {
+			return nil, nil, ports.ErrDBUnavailable
+		}
+	}
+	seen := make([]ports.Part, u.Total)
+	err := store.WalkStageVersions(ctx, dir, func(info ports.ObjectInfo, current bool) error {
 		n, err := strconv.Atoi(strings.TrimPrefix(info.Key, dir+"/"))
 		if err != nil || n < 1 || n > u.Total || info.Key != directKey(ws, u.ID, n) || info.Size != expectedPartSize(u, n) {
 			return nil
 		}
-		if n <= len(cached) && cached[n-1].Number == n && cached[n-1].ETag == info.ETag && (info.VersionID == "" || cached[n-1].Version == info.VersionID) {
-			parts = append(parts, cached[n-1])
-			return nil
+		if frozen {
+			if info.VersionID == pinned[n-1].Version {
+				seen[n-1] = pinned[n-1]
+			}
+		} else if current {
+			if info.VersionID == "" || info.VersionID == "null" {
+				return ports.ErrStorageUnavailable
+			}
+			seen[n-1] = ports.Part{Number: n, ETag: info.ETag, Size: info.Size, Version: info.VersionID}
 		}
-		// S3 ListObjectsV2 omits version IDs. Pin the actual object before GET.
-		v, err := objects.Stat(ctx, info.Key)
-		if errors.Is(err, ports.ErrNotFound) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if v.Size != info.Size {
-			return nil
-		}
-		if v.VersionID == "" || v.VersionID == "null" {
-			return ports.ErrStorageUnavailable
-		}
-		parts = append(parts, ports.Part{Number: n, ETag: v.ETag, Size: v.Size, Version: v.VersionID})
 		return nil
 	})
-	sort.Slice(parts, func(i, j int) bool { return parts[i].Number < parts[j].Number })
-	return parts, err
+	if err != nil {
+		return nil, nil, err
+	}
+	parts := seen[:0]
+	for i, part := range seen {
+		if part.Number != 0 {
+			parts = append(parts, part)
+		} else if frozen {
+			return nil, &pinned[i], nil
+		}
+	}
+	return parts, nil, nil
 }
 
 // verifyPrefix reads only the contiguous, previously unverified prefix of

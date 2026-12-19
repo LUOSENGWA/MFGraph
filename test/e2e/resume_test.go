@@ -14,8 +14,11 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/minio/minio-go/v7"
 
 	"github.com/LUOSENGWA/MFGraph/internal/api/gen"
 )
@@ -162,6 +165,119 @@ func testResumable(t *testing.T, backend string, large bool) {
 	r := c.file(commit.SnapshotId, "video.bin", map[string]string{"Range": fmt.Sprintf("bytes=%d-%d", partSize-1, partSize)})
 	if r.status != 206 || string(r.body) != "AB" {
 		t.Fatalf("range over resumed boundary: %d %q", r.status, r.body)
+	}
+}
+
+func TestStandaloneS3PartVersions(t *testing.T) {
+	e := newEnv(t)
+	store := useS3(t, e)
+	// Fail the server-side copy after freezing the real manifest. Recovery
+	// must use the pinned version until that specific version disappears.
+	target, err := url.Parse(e["MFGRAPH_S3_ENDPOINT"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var failCopy atomic.Bool
+	upstream := httputil.NewSingleHostReverseProxy(target)
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if failCopy.Load() && r.Header.Get("X-Amz-Copy-Source") != "" {
+			w.Header().Set("Content-Type", "application/xml")
+			w.WriteHeader(http.StatusForbidden)
+			io.WriteString(w, "<Error><Code>AccessDenied</Code></Error>")
+			return
+		}
+		upstream.ServeHTTP(w, r)
+	}))
+	t.Cleanup(gateway.Close)
+	e["MFGRAPH_S3_ENDPOINT"] = gateway.URL
+	c := start(t, e).client(tokenA)
+	ws := c.createWorkspace(c.createProject("part versions").ProjectId)
+	bucket := e["MFGRAPH_S3_BUCKET"]
+	for i, scenario := range []string{"same-etag", "frozen-missing", "frozen-replaced", "lost-at-retry"} {
+		t.Run(scenario, func(t *testing.T) {
+			c := *c
+			c.t = t
+			var ticket gen.UploadTicket
+			c.expect(c.json("POST", "/api/v1/workspaces/"+ws.WorkspaceId+"/uploads", map[string]any{"path": scenario, "size_bytes": 3}, nil), "init", 201, &ticket)
+			path := "/api/v1/uploads/" + ticket.UploadId
+			put := func(data string) string {
+				t.Helper()
+				req, err := http.NewRequestWithContext(t.Context(), "PUT", ticket.Urls[0].Url, strings.NewReader(data))
+				if err != nil {
+					t.Fatal("invalid part URL")
+				}
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					t.Fatal("part transfer failed")
+				}
+				resp.Body.Close()
+				if resp.StatusCode != 200 || resp.Header.Get("X-Amz-Version-Id") == "" {
+					t.Fatalf("expected versioned PUT: %d", resp.StatusCode)
+				}
+				return resp.Header.Get("X-Amz-Version-Id")
+			}
+			status := func() gen.UploadStatus {
+				t.Helper()
+				var st gen.UploadStatus
+				c.expect(c.json("GET", path, nil, nil), "status", 200, &st)
+				return st
+			}
+			data := fmt.Sprintf("v%02d", i)
+			first := put(data)
+			st := status()
+			if st.VerifiedBytes != 3 || len(st.Uploaded) != 1 {
+				t.Fatal(st)
+			}
+			body := gen.CompleteUploadBody{Parts: []gen.PartETag{{PartNumber: 1, Etag: st.Uploaded[0].Etag}}}
+			if scenario != "same-etag" {
+				failCopy.Store(true)
+				failed := c.json("POST", path+"/complete", body, nil)
+				failCopy.Store(false)
+				c.expect(failed, "copy failure", 503, nil)
+			}
+			if scenario == "frozen-replaced" {
+				put("xyz")
+				if now := status(); now.Status != "completing" || len(now.Uploaded) != 1 || now.Uploaded[0].Etag != st.Uploaded[0].Etag {
+					t.Fatal("lost the frozen version", now)
+				}
+			} else {
+				if scenario == "same-etag" {
+					if second := put(data); second == first {
+						t.Fatal("expected a second version")
+					}
+				}
+				var key string
+				for obj := range store.ListObjectsIter(t.Context(), bucket, minio.ListObjectsOptions{Recursive: true, WithVersions: true}) {
+					if obj.Err != nil {
+						t.Fatal(obj.Err)
+					}
+					if obj.VersionID == first {
+						key = obj.Key
+					}
+				}
+				if key == "" {
+					t.Fatal("part not found")
+				}
+				if err := store.RemoveObject(t.Context(), bucket, key, minio.RemoveObjectOptions{VersionID: first}); err != nil {
+					t.Fatal(err)
+				}
+				if scenario == "lost-at-retry" {
+					c.expect(c.json("POST", path+"/complete", body, nil), "lost frozen part", 409, nil)
+				}
+				if scenario != "same-etag" {
+					now := status()
+					if now.Status != "uploading" || now.VerifiedBytes != 0 || len(now.Missing) != 1 || now.Missing[0] != 1 {
+						t.Fatal("lost frozen version was not repairable", now)
+					}
+					put(data)
+				}
+			}
+			var receipt gen.UploadReceipt
+			c.expect(c.json("POST", path+"/complete", body, nil), "complete replacement", 200, &receipt)
+			if receipt.ContentHash != fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(data))) {
+				t.Fatal("bad replacement digest")
+			}
+		})
 	}
 }
 

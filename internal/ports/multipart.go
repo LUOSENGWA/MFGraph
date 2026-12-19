@@ -46,5 +46,8 @@ type StagingStore interface {
 	PrepareStaging(context.Context) error
 	VersionedStore
 	StageURL(context.Context, string, int64, time.Duration) (string, error)
+	// WalkStageVersions lists data versions, including noncurrent ones.
+	// The bool is true only for the current version of the part key.
+	WalkStageVersions(context.Context, string, func(ObjectInfo, bool) error) error
 	Assemble(context.Context, string, []ObjectInfo) (ObjectInfo, error)
 }

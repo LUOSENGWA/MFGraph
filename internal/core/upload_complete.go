@@ -24,9 +24,10 @@ func (s *Service) freezeUpload(ctx context.Context, ws ports.Workspace, u ports.
 		present, _, listErr = s.currentParts(ctx, ws, u)
 		if listErr == nil && u.NativeID != "" {
 			if len(present) != u.Total {
-				return u, uploadConflict("missing upload parts")
+				listErr = uploadConflict("missing upload parts")
+			} else {
+				u, present, listErr = s.verifyPrefix(ctx, ws, u, present, maxParts)
 			}
-			u, present, listErr = s.verifyPrefix(ctx, ws, u, present, maxParts)
 		}
 	}
 	expectedState := u.HashState
@@ -116,13 +117,37 @@ func (s *Service) copyPart(ctx context.Context, ws ports.Workspace, u ports.Uplo
 // remove only the damaged bytes. Transient errors leave the manifest frozen.
 func (s *Service) reopenUpload(ctx context.Context, ws ports.Workspace, u ports.Upload, part *ports.Part) (ports.Upload, error) {
 	manifest := u.Manifest
+	if part != nil && u.NativeID != "" {
+		// Confirm the exact version is gone before changing the manifest.
+		// A failed listing or an unavailable backend is not proof of loss.
+		store, ok := s.backend(ws).Objects.(ports.VersionedStore)
+		if !ok {
+			return u, ports.ErrStorageUnavailable
+		}
+		_, err := store.StatVersion(ctx, directKey(ws, u.ID, part.Number), part.Version)
+		if err == nil {
+			return u, uploadConflict("part listing changed during verification")
+		}
+		if !errors.Is(err, ports.ErrNotFound) {
+			return u, err
+		}
+	}
 	err := s.d.Store.WithTx(ctx, func(ctx context.Context, tx ports.Tx) error {
 		var err error
 		u, err = s.d.Store.GetUpload(ctx, tx, u.ID)
 		if err != nil || u.Status != ports.UploadCompleting || u.Manifest != manifest {
 			return err
 		}
-		if part != nil {
+		if part != nil && u.NativeID != "" {
+			// The same ETags may have been frozen again with new versions.
+			parts, err := s.d.Store.UploadParts(ctx, tx, u.ID)
+			if err != nil {
+				return err
+			}
+			if len(parts) < part.Number || parts[part.Number-1].Version != part.Version {
+				return nil
+			}
+		} else if part != nil {
 			var lost *lostPart
 			if err := s.copyPart(ctx, ws, u, *part, io.Discard); !errors.As(err, &lost) {
 				return err
@@ -215,7 +240,12 @@ func (s *Service) CompleteUpload(ctx context.Context, p ports.Principal, id stri
 				return repeat(ctx, v)
 			}
 			var lost *lostPart
-			if errors.As(err, &lost) {
+			if frozen.NativeID != "" && ctx.Err() == nil {
+				if _, missing, checkErr := s.directParts(ctx, ws, frozen); checkErr == nil && missing != nil {
+					lost = &lostPart{*missing}
+				}
+			}
+			if lost != nil || errors.As(err, &lost) {
 				v, recoverErr := s.reopenUpload(ctx, ws, frozen, &lost.part)
 				if recoverErr != nil {
 					return zero, mapErr(recoverErr, "upload part")
