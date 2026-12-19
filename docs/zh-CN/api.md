@@ -4,7 +4,7 @@
 
 REST/JSON，版本化在 `/api/v1` 下。MCP 与 CLI 都是同一 API 的薄适配器。
 
-第一个核心切片的契约是 [`contracts/openapi.yaml`](../../contracts/openapi.yaml)（OpenAPI 3.0.3）：健康检查、项目、project 级 workspace、分支、整文件上传进暂存（`PUT /api/v1/workspaces/{id}/objects`，以及上传路径下的同一个上传 `PUT /api/v1/objects/{id}`）、提交、时间线、目录浏览、文件下载、diff 和恢复，已全部实现（M1.0a），两种部署形态都可用：独立部署，以及作为宿主平台的模块进程（[模块模式](../module-mode.md)，英文）。再往下列出的是规划中的 v1 接口；后续切片只新增接口，不改变已有接口。
+当前接口以 [OpenAPI 契约](../../contracts/openapi.yaml) 为准。独立部署和[模块模式](../module-mode.md)均支持 M1.0a 的基础接口。0.1.1 增加了断点续传、工作区用量和权限检查。后文规划的其他接口以契约中已列出的路径为准。
 
 ## 第一个核心切片（M1.0a）
 
@@ -29,12 +29,12 @@ POST   /api/v1/snapshots/{snapshot_id}/restore
 
 - **必须连数据库。** 没有数据库（未设置 `MFGRAPH_DB_DSN` 或连不上）时服务照常启动，但 `/readyz` 返回 503，所有业务接口返回 `503 db_unavailable`；没有"无数据库模式"。
 - **路径前缀。** 业务接口的默认前缀是 `/api/v1`；`MFGRAPH_API_PREFIX` 可以改到别处（例如 `/files/v1`，这时 `/files/v1/projects` 就是契约里的 `POST /api/v1/projects`），`/healthz` 和 `/readyz` 始终在根路径。其他路径一律返回 JSON 格式的 404；前缀下不规范的路径（`//`、`/./`、`/../`、末尾多出的 `/`）也返回 404，不会重定向。
-- **谁能做什么（独立部署）。** 任何已认证的调用者都可以创建项目；创建者是这个项目及其下所有工作区的唯一拥有者，其他人访问一律 `404 not_found`。角色以后再做；嵌入宿主平台时由宿主平台的访问控制判定。
-- **模块模式。** 作为宿主平台的模块进程运行时（`MFGRAPH_MODE=module`，见[模块模式](../module-mode.md)），服务监听 Unix domain socket，业务路径在 `/internal/v1/mfgraph` 下；由宿主的代理认证调用者，并通过身份头（操作者、操作者类型、项目，以及可选的"代表谁操作"）连同内部 token 传进来，不再使用 `Authorization: Bearer`。如果资源属于其他项目，或因其他原因对调用者不可见，模块会像处理不存在的 ID 一样返回 `404 not_found`。工作区只能建在请求所属的项目里，`/projects` 返回 404。0.1.1 的权限检查见[错误](#错误)。
+- **独立部署权限。** 创建项目需要 `write` 权限。创建者是项目及其工作区的唯一拥有者，其他人访问返回 `404 not_found`。
+- **模块模式。** 作为宿主平台的模块进程运行时（`MFGRAPH_MODE=module`，见[模块模式](../module-mode.md)），服务监听 Unix domain socket，业务路径在 `/internal/v1/mfgraph` 下；由宿主的代理认证调用者，并通过身份头（操作者、操作者类型、项目，以及可选的"代表谁操作"）连同内部 token、必填的 `<prefix>MFGraph-Capabilities` 和可选的 `<prefix>MFGraph-Quota-Bytes` 传给模块。如果资源属于其他项目，或因其他原因对调用者不可见，模块会像处理不存在的 ID 一样返回 `404 not_found`。工作区只能建在请求所属的项目里，`/projects` 返回 404。0.1.1 的权限检查见[错误](#错误)。
 - **模块模式的就绪检查。** `/readyz` 还检查宿主的 outbox 表能否访问（不能访问时返回 503），并报告事件投递的状态：`checks.outbox` 为 `ok`；队首的事件连续失败 5 次或持续失败 5 分钟时为 `stalled`。卡住时服务仍然就绪（200），因为重启或减少流量都解决不了问题；字段 `outbox` 给出 `pending` 和 `oldest_pending_at`，卡住时还有 `stalled_since` 和 `last_error`。见[模块模式](../module-mode.md)。
-- **上传路径。** `PUT /api/v1/objects/{workspace_id}` 就是 `PUT /api/v1/workspaces/{workspace_id}/objects` 的上传（响应和错误完全相同），只是路径以 `/objects/` 开头，便于代理按路径前缀给上传单独的大小和时长限制；以后的分片上传放在 `/uploads/` 下。
+- **上传路径。** `PUT /api/v1/objects/{workspace_id}` 就是 `PUT /api/v1/workspaces/{workspace_id}/objects` 的上传（响应和错误完全相同），只是路径以 `/objects/` 开头，便于代理按路径前缀给上传单独的大小和时长限制。代理分片使用 `/uploads/` 路径。
 - **事件。** 每次改动都在自己的事务里记录[事件](../events.md)（英文）：`mfgraph.workspace_created`、`mfgraph.branch_created`、`mfgraph.commit_created`、`mfgraph.snapshot_restored`、`mfgraph.branch_updated`，带有版本化的 envelope 和由内容派生的 `event_id`。
-- **限制。** 单次上传最多 `MFGRAPH_MAX_UPLOAD_BYTES`（1 GiB；超过返回 `413 file_too_large`，带 `details.max_bytes`，读取请求体之前先按 `Content-Length` 检查）；其他请求的请求体最多 `MFGRAPH_MAX_JSON_BODY_BYTES`（16 MiB；超过返回 `413 request_too_large`，带 `details.max_bytes`，先按 `Content-Length` 检查，超出上限的部分不会被读取）；一次提交最多 `MFGRAPH_MAX_COMMIT_CHANGES` 条改动（10000）；列表每页最多 500 条（默认 50）。读取接口的文件路径放在 `path` 查询参数里（编码前最多 4096 字节；百分号编码后的中文路径可达约 12 KB，超过部分代理的上限）。
+- **限制。** 单次上传最多 `MFGRAPH_MAX_UPLOAD_BYTES`（10 GiB；超过返回 `413 file_too_large`，带 `details.max_bytes`，读取请求体之前先按 `Content-Length` 检查）；其他请求的请求体最多 `MFGRAPH_MAX_JSON_BODY_BYTES`（16 MiB；超过返回 `413 request_too_large`，带 `details.max_bytes`，先按 `Content-Length` 检查，超出上限的部分不会被读取）；一次提交最多 `MFGRAPH_MAX_COMMIT_CHANGES` 条改动（10000）；列表每页最多 500 条（默认 50）。读取接口的文件路径放在 `path` 查询参数里（编码前最多 4096 字节；百分号编码后的中文路径可达约 12 KB，超过部分代理的上限）。
 - **下载。** `GET .../file` 返回 `application/octet-stream`，带 `Content-Disposition: attachment`（文件名以 UTF-8 的 `filename*` 和 ASCII 的 `filename` 后备形式给出）、`X-Content-Type-Options: nosniff`、`ETag`；`If-None-Match` 匹配时返回 304；支持单段 `Range`（206，或 416）。存储对象缺失或损坏时，在发送任何内容之前返回 `410 blob_missing`（`missing_in_storage`）。
 - **名称。** 项目名和工作区显示名是自由文本，最多 255 字节（UTF-8），不能含控制字符、非字符、双向控制字符和不可见字符（即路径规则的禁止清单）；项目名不能为空，也不能只有空白。否则返回 `400 invalid_request`。
 - **JSON 请求体。** 所有 POST 都要发送 `Content-Type: application/json`（参数只允许 `charset=utf-8`；否则返回 `415`，错误码 `invalid_request`，`details.reason` 为 `unsupported_content_type`），请求体必须是单个 JSON 值：值后面除空白外还有内容时返回 `400 invalid_request`。
@@ -94,7 +94,7 @@ POST   /api/v1/uploads/{upload_id}/complete
 DELETE /api/v1/uploads/{upload_id}
 ```
 
-0.2.0 在两种部署模式下支持续传。初始化传入 `path`、`size_bytes`，
+0.1.1 在两种部署模式下支持续传。初始化传入 `path`、`size_bytes`，
 可选 `checksum_sha256`、`part_size_bytes` 和 `chunking`。默认布局为 `whole`，
 超过 64 MiB 可以指定 `fixed`。文件上限默认 10 GiB，每片默认 16 MiB。
 返回 `part_size`、`total_parts`、`mode`、到期时间及首批 URL。
@@ -104,6 +104,16 @@ DELETE /api/v1/uploads/{upload_id}
 字节数。完成时按顺序提交片号及 ETag。直传按版本固定每片，按连续前缀校验并由
 存储端组装。未主动查询进度时，完成请求需等待剩余分片校验。代理按原始字节流式
 组装并计算 SHA-256。完成仅登记暂存内容，重发相同清单返回同一结果。
+
+上传会话仅限创建它的主体和身份类型访问，且需要 `write`。查询工作区用量需要 `read`。
+首批最多返回 16 个地址。向 `POST /uploads/{upload_id}/parts` 提交 `part_numbers`
+可重新申请地址，每次 1 到 100 个不重复的片号，从 1 开始。`fixed` 每片 4 到 16 MiB，
+最后一片可更短。空文件用 `{"parts":[]}` 完成。
+
+清单冻结后，改用另一份清单会返回 409。整文件摘要不符时可替换分片后重新完成。
+分片丢失时查询进度，只补传缺片。过期返回 `410 upload_expired`。接收请求体超时
+返回 408，`details.reason` 为 `upload_timeout`。上传、校验进度查询和完成共享并发
+上限，收到 429 后按 `Retry-After` 等待再试。
 
 工作区在初始化时预留额度，完成后按整文件哈希去重结算，取消或到期释放预留。
 超额返回 413，账本缺失返回 503。不限额时省略额度字段。会话有效期
@@ -146,7 +156,7 @@ X-Correlation-Id: <optional>
 
 ## 错误
 
-所有错误都使用同一种扁平结构：`{"code": "...", "message": "...", "request_id": "...", "details": {...}}`。错误码：`invalid_request`（400）、`unauthenticated`（401）、`forbidden`（403）、`not_found`（404）、`conflict` 与 `idempotency_key_reuse`（409）、`upload_expired` 与 `blob_missing`（410）、`precondition_failed`（412）、`quota_exceeded`、`file_too_large` 与 `request_too_large`（413）、`invalid_path` 与 `unsupported_format`（422）、`rate_limited`（429）、`internal`（500）、`not_implemented`（501）、`storage_unavailable` 与 `db_unavailable`（503）。
+所有错误都使用同一种扁平结构：`{"code": "...", "message": "...", "request_id": "...", "details": {...}}`。错误码：`invalid_request`（400）、`unauthenticated`（401）、`capability_denied` 或 `forbidden`（403）、`not_found`（404）、`conflict` 与 `idempotency_key_reuse`（409）、`upload_expired` 与 `blob_missing`（410）、`precondition_failed`（412）、`quota_exceeded`、`file_too_large` 与 `request_too_large`（413）、`invalid_path` 与 `unsupported_format`（422）、`rate_limited`（429）、`internal`（500）、`not_implemented`（501）、`storage_unavailable` 与 `db_unavailable`（503）。
 
 [0.1.1 模块升级契约](../module-mode.md#upgrade-contract-for-011)规定按以下顺序检查。
 

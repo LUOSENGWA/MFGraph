@@ -4,7 +4,7 @@
 
 REST/JSON, versioned under `/api/v1`. MCP and CLI are thin adapters over the same API.
 
-The contract of the first core slice is [`contracts/openapi.yaml`](../contracts/openapi.yaml) (OpenAPI 3.0.3): health checks, projects, project-level workspaces, branches, whole-file upload into staging (`PUT /api/v1/workspaces/{id}/objects`, and the same upload under the upload path `PUT /api/v1/objects/{id}`), commits, timeline, tree listing, file download, diff and restore. All of it is implemented (M1.0a), in both deployment forms: standalone, and as a module process of a host platform ([module mode](module-mode.md)). The lists further below show the planned v1 surface; later slices add endpoints without changing existing ones.
+The [OpenAPI contract](../contracts/openapi.yaml) lists the implemented routes for standalone and [module](module-mode.md) deployments. The 0.1.1 upload and usage endpoints extend the M1.0a routes below. Other planned v1 operations become available when they appear in the contract.
 
 ## The first core slice (M1.0a)
 
@@ -29,12 +29,12 @@ POST   /api/v1/snapshots/{snapshot_id}/restore
 
 - **A database is required.** Without one (`MFGRAPH_DB_DSN` unset or unreachable) the server still starts, `/readyz` answers 503, and every business endpoint answers `503 db_unavailable`; there is no database-less mode.
 - **Prefix.** `/api/v1` is the default prefix of the business endpoints; `MFGRAPH_API_PREFIX` moves them (for example to `/files/v1`, so that `/files/v1/projects` is `POST /api/v1/projects` of the contract), while `/healthz` and `/readyz` stay at the root. Requests to any other path get a JSON 404, and so do paths below the prefix that are not in their clean form (`//`, `/./`, `/../`, a trailing `/`): they are never redirected.
-- **Who may do what (standalone).** Any authenticated caller may create a project; the creator is the only owner of the project and of all its workspaces, and everyone else gets `404 not_found` for them. Roles come later; embedded in a host platform, its access control decides.
-- **Module mode.** As a module process of a host platform (`MFGRAPH_MODE=module`, [module mode](module-mode.md)) the server listens on a Unix domain socket below `/internal/v1/mfgraph`; the host's proxy authenticates callers and passes identity headers (actor, actor type, project, optionally the actor acted for) together with an internal token, instead of `Authorization: Bearer`. If a resource belongs to another project or is otherwise hidden from the caller, the module returns `404 not_found`, just as it does for an unknown ID. A workspace can only be created in the request's project, and `/projects` returns 404. See [Errors](#errors) for the 0.1.1 capability checks.
+- **Standalone access.** Creating a project requires `write`. Its creator owns the project and its workspaces. Other callers receive `404 not_found`.
+- **Module mode.** As a module process of a host platform (`MFGRAPH_MODE=module`, [module mode](module-mode.md)) the server listens on a Unix domain socket below `/internal/v1/mfgraph`; the host's proxy authenticates callers and passes identity headers (actor, actor type, project, optionally the actor acted for) along with the internal token, required `<prefix>MFGraph-Capabilities` and optional `<prefix>MFGraph-Quota-Bytes`. If a resource belongs to another project or is otherwise hidden from the caller, the module returns `404 not_found`, just as it does for an unknown ID. A workspace can only be created in the request's project, and `/projects` returns 404. See [Errors](#errors) for the 0.1.1 capability checks.
 - **Readiness in module mode.** `/readyz` also checks that the host's outbox table can be reached (503 otherwise) and reports the delivery of events to it: `checks.outbox` is `ok`, or `stalled` when the event at the head of the queue failed 5 times in a row or for 5 minutes. A stall leaves the server ready (200), because restarting it or sending it less traffic would not help; the field `outbox` has `pending` and `oldest_pending_at`, and when stalled `stalled_since` and `last_error`. See [module mode](module-mode.md).
-- **Upload path.** `PUT /api/v1/objects/{workspace_id}` is the upload of `PUT /api/v1/workspaces/{workspace_id}/objects` (same responses and errors) under a path that starts with `/objects/`, so that a proxy can give uploads their own size and time limits by path prefix; uploads in parts will be added below `/uploads/`.
+- **Upload path.** `PUT /api/v1/objects/{workspace_id}` is the upload of `PUT /api/v1/workspaces/{workspace_id}/objects` (same responses and errors) under a path that starts with `/objects/`, so that a proxy can give uploads their own size and time limits by path prefix. Relay parts use `/uploads/`.
 - **Events.** Every change records [events](events.md) (`mfgraph.workspace_created`, `mfgraph.branch_created`, `mfgraph.commit_created`, `mfgraph.snapshot_restored`, `mfgraph.branch_updated`) in its own transaction, with a versioned envelope and an `event_id` derived from the content.
-- **Limits.** One upload is at most `MFGRAPH_MAX_UPLOAD_BYTES` (1 GiB; `413 file_too_large` with `details.max_bytes`, checked against `Content-Length` before the body is read); the body of any other request is at most `MFGRAPH_MAX_JSON_BODY_BYTES` (16 MiB; `413 request_too_large` with `details.max_bytes`, checked against `Content-Length` first and never read beyond the limit); one commit has at most `MFGRAPH_MAX_COMMIT_CHANGES` changes (10,000); lists return at most 500 items per page (default 50). File paths of reads travel in the `path` query parameter (at most 4096 bytes before encoding; a percent-encoded CJK path can reach about 12 KB, more than some proxies accept).
+- **Limits.** One upload is at most `MFGRAPH_MAX_UPLOAD_BYTES` (10 GiB; `413 file_too_large` with `details.max_bytes`, checked against `Content-Length` before the body is read); the body of any other request is at most `MFGRAPH_MAX_JSON_BODY_BYTES` (16 MiB; `413 request_too_large` with `details.max_bytes`, checked against `Content-Length` first and never read beyond the limit); one commit has at most `MFGRAPH_MAX_COMMIT_CHANGES` changes (10,000); lists return at most 500 items per page (default 50). File paths of reads travel in the `path` query parameter (at most 4096 bytes before encoding; a percent-encoded CJK path can reach about 12 KB, more than some proxies accept).
 - **Downloads.** `GET .../file` returns `application/octet-stream` with `Content-Disposition: attachment` (the file name as `filename*` in UTF-8 and as an ASCII `filename` fallback), `X-Content-Type-Options: nosniff`, `ETag`, `304` for a matching `If-None-Match`, and one `Range` (206, or 416). A missing or damaged stored object gives `410 blob_missing` (`missing_in_storage`) before anything is sent.
 - **Names.** A project name and a workspace display name are free text of at most 255 bytes (UTF-8) without control characters, noncharacters, bidi controls or invisible characters (the disallowed list of the path rules); a project name must not be empty or only white space. Otherwise `400 invalid_request`.
 - **JSON bodies.** Every POST sends `Content-Type: application/json` (no parameter but `charset=utf-8`; otherwise `415`, code `invalid_request`, `details.reason` = `unsupported_content_type`), and its body is a single JSON value: anything but white space after it gives `400 invalid_request`.
@@ -94,7 +94,7 @@ POST   /api/v1/uploads/{upload_id}/complete
 DELETE /api/v1/uploads/{upload_id}
 ```
 
-0.2.0 supports restartable sessions in both modes. Create a session with
+0.1.1 supports restartable sessions in both modes. Create a session with
 `path`, `size_bytes`, optional `checksum_sha256`, `part_size_bytes` and
 `chunking` (`whole` by default or `fixed` above 64 MiB). The default limit
 is 10 GiB. The default part size is 16 MiB. A ticket supplies `part_size`,
@@ -109,6 +109,20 @@ server-side copies. A client that never checks progress pays for remaining
 verification during completion. Relay assembly streams the original parts
 through SHA-256 once. A successful completion stages content, without
 moving a branch. Retrying the same manifest returns the original receipt.
+
+Session access requires `write` and the initiating actor reference and type.
+Reading workspace usage requires `read`. The first ticket covers up to 16
+parts. Request fresh URLs with `POST /uploads/{upload_id}/parts` and
+`part_numbers` containing 1 to 100 distinct one-based numbers. Fixed parts
+are 4 to 16 MiB except for a shorter tail. Complete an empty file with
+`{"parts":[]}`.
+
+A different manifest after freezing returns 409. A whole-file checksum
+mismatch reopens the session for corrections. For lost parts, poll progress
+and resend just the missing numbers. Expiry returns `410 upload_expired`.
+A body timeout returns 408 with `details.reason` set to `upload_timeout`.
+Transfers, progress verification and completion share the upload limit.
+On 429 wait for `Retry-After` before retrying.
 
 Each workspace reserves bytes until completion, cancellation or expiry.
 Its used balance counts each distinct verified digest once. Quota errors
@@ -154,7 +168,7 @@ X-Correlation-Id: <optional>
 
 ## Errors
 
-Every error has one flat body: `{"code": "...", "message": "...", "request_id": "...", "details": {...}}`. Codes: `invalid_request` (400), `unauthenticated` (401), `forbidden` (403), `not_found` (404), `conflict` and `idempotency_key_reuse` (409), `upload_expired` and `blob_missing` (410), `precondition_failed` (412), `quota_exceeded`, `file_too_large` and `request_too_large` (413), `invalid_path` and `unsupported_format` (422), `rate_limited` (429), `internal` (500), `not_implemented` (501), `storage_unavailable` and `db_unavailable` (503).
+Every error has one flat body: `{"code": "...", "message": "...", "request_id": "...", "details": {...}}`. Codes: `invalid_request` (400), `unauthenticated` (401), `capability_denied` or `forbidden` (403), `not_found` (404), `conflict` and `idempotency_key_reuse` (409), `upload_expired` and `blob_missing` (410), `precondition_failed` (412), `quota_exceeded`, `file_too_large` and `request_too_large` (413), `invalid_path` and `unsupported_format` (422), `rate_limited` (429), `internal` (500), `not_implemented` (501), `storage_unavailable` and `db_unavailable` (503).
 
 The [0.1.1 module upgrade contract](module-mode.md#upgrade-contract-for-011) specifies these checks in order.
 
