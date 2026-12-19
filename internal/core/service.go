@@ -211,6 +211,10 @@ func mapErr(err error, what string) error {
 	switch {
 	case err == nil:
 		return nil
+	case CodeOf(err) != "":
+		// Keep the domain error selected inside a transaction. A missing
+		// usage ledger, for example, is an unavailable dependency (503).
+		return err
 	case errors.Is(err, ports.ErrNotFound):
 		return &Error{Code: CodeNotFound, Message: what + " not found", Err: err}
 	case errors.Is(err, ports.ErrDeadlock):

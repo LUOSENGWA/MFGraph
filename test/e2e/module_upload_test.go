@@ -19,6 +19,44 @@ import (
 	"github.com/LUOSENGWA/MFGraph/internal/api/gen"
 )
 
+func TestModuleMissingLedger(t *testing.T) {
+	m := newModuleEnv(t)
+	m.migrate()
+	s := m.start(nil)
+	c := defaultClaims(projP)
+	ws, _ := s.workspace(c)
+	base := "/workspaces/" + ws
+	var ticket gen.UploadTicket
+	init := map[string]any{"path": "a", "size_bytes": 3}
+	s.expect(s.json(c, "POST", base+"/uploads", init), "reserve", 201, &ticket)
+	part := s.do(c, "PUT", modBase+"/uploads/"+ticket.UploadId+"/parts?part_number=1", strings.NewReader("abc"), map[string]string{"Content-Type": "application/octet-stream"})
+	s.expect(part, "part", 200, nil)
+	if _, err := m.db.Exec("DELETE FROM workspace_usage WHERE workspace_id=?", ws); err != nil {
+		t.Fatal(err)
+	}
+	parts := []gen.PartETag{{PartNumber: 1, Etag: part.header.Get("ETag")}}
+	for op, r := range map[string]response{
+		"usage":    s.json(c, "GET", base+"/usage", nil),
+		"reserve":  s.json(c, "POST", base+"/uploads", init),
+		"complete": s.json(c, "POST", "/uploads/"+ticket.UploadId+"/complete", gen.CompleteUploadBody{Parts: parts}),
+		"whole":    s.do(c, "PUT", modBase+"/objects/"+ws, strings.NewReader("xyz"), map[string]string{"Content-Type": "application/octet-stream"}),
+	} {
+		if r.status != 503 || r.code() != "db_unavailable" {
+			t.Errorf("%s: got %d %s", op, r.status, r.code())
+		}
+	}
+	var blobs, sessions int
+	if err := m.db.QueryRow("SELECT COUNT(*) FROM blobs WHERE workspace_id=?", ws).Scan(&blobs); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.db.QueryRow("SELECT COUNT(*) FROM upload_sessions WHERE workspace_id=?", ws).Scan(&sessions); err != nil {
+		t.Fatal(err)
+	}
+	if blobs != 0 || sessions != 1 {
+		t.Fatalf("failed accounting left %d blobs and %d sessions", blobs, sessions)
+	}
+}
+
 func TestModuleUpload(t *testing.T) {
 	t.Run("small", func(t *testing.T) { moduleUpload(t, 2) })
 	if os.Getenv("MFGRAPH_E2E_LARGE_RESUME") == "1" {
