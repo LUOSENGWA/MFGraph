@@ -23,17 +23,25 @@ import (
 	"github.com/LUOSENGWA/MFGraph/internal/api/gen"
 )
 
-func TestResumableUpload(t *testing.T)            { testResumable(t, "posix", false) }
-func TestStandaloneS3Resumable(t *testing.T)      { testResumable(t, "s3", false) }
-func TestStandaloneS3RelayResumable(t *testing.T) { testResumable(t, "s3-relay", false) }
+func TestResumableUpload(t *testing.T)            { testResumable(t, "posix", "small") }
+func TestStandaloneS3Resumable(t *testing.T)      { testResumable(t, "s3", "small") }
+func TestStandaloneS3RelayResumable(t *testing.T) { testResumable(t, "s3-relay", "small") }
 func TestLargeResumableUpload(t *testing.T) {
 	if os.Getenv("MFGRAPH_E2E_LARGE_RESUME") != "1" {
 		t.Skip("set MFGRAPH_E2E_LARGE_RESUME=1 to stream 1 GiB")
 	}
-	testResumable(t, "posix", true)
+	testResumable(t, "posix", "large")
 }
 
-func testResumable(t *testing.T, backend string, large bool) {
+func TestStandaloneS3Segmented(t *testing.T) { pairedLayouts(t, "s3") }
+func TestPOSIXSegmented(t *testing.T)        { pairedLayouts(t, "posix") }
+func pairedLayouts(t *testing.T, backend string) {
+	for _, layout := range []string{"fixed", "whole"} {
+		t.Run(layout, func(t *testing.T) { testResumable(t, backend, layout) })
+	}
+}
+
+func testResumable(t *testing.T, backend, scenario string) {
 	e := newEnv(t)
 	if backend != "posix" {
 		useS3(t, e)
@@ -62,7 +70,11 @@ func testResumable(t *testing.T, backend string, large bool) {
 	sd := seed(t, c)
 	ws := sd.ws.WorkspaceId
 	size, partSize := int64(5<<20)+3, int64(5<<20)
-	if large {
+	paired := scenario == "fixed" || scenario == "whole"
+	if paired {
+		size, partSize = 128<<20, 8<<20
+	}
+	if scenario == "large" {
 		size, partSize = 1<<30, 16<<20
 	}
 	contents := func(n int) string {
@@ -75,6 +87,9 @@ func testResumable(t *testing.T, backend string, large bool) {
 	}
 	expected := fmt.Sprintf("sha256:%x", h.Sum(nil))
 	startBody := map[string]any{"path": "video.bin", "size_bytes": size, "part_size_bytes": partSize, "checksum_sha256": expected}
+	if paired {
+		startBody["chunking"] = scenario
+	}
 	var ticket gen.UploadTicket
 	c.expect(c.json("POST", "/api/v1/workspaces/"+ws+"/uploads", startBody, map[string]string{"Idempotency-Key": "init"}), "init", 201, &ticket)
 	if ticket.TotalParts != total || ticket.PartSize != partSize || len(ticket.Urls) == 0 {
@@ -165,6 +180,24 @@ func testResumable(t *testing.T, backend string, large bool) {
 	r := c.file(commit.SnapshotId, "video.bin", map[string]string{"Range": fmt.Sprintf("bytes=%d-%d", partSize-1, partSize)})
 	if r.status != 206 || string(r.body) != "AB" {
 		t.Fatalf("range over resumed boundary: %d %q", r.status, r.body)
+	}
+	if paired {
+		var distinct int
+		if err := db.QueryRow("SELECT COUNT(DISTINCT storage_key) FROM blob_extents WHERE workspace_id=? AND blob_hash=?", ws, strings.TrimPrefix(expected, "sha256:")).Scan(&distinct); err != nil {
+			t.Fatal(err)
+		}
+		want := 1
+		if scenario == "fixed" {
+			want = 16
+		}
+		if distinct != want {
+			t.Fatal(scenario, distinct)
+		}
+		file := c.file(commit.SnapshotId, "video.bin", nil)
+		if file.status != 200 || int64(len(file.body)) != size || fmt.Sprintf("sha256:%x", sha256.Sum256(file.body)) != expected {
+			t.Fatal(file.status, len(file.body))
+		}
+		t.Logf("%s %s bytes=%d keys=%d hash=%s", backend, scenario, size, distinct, expected)
 	}
 }
 
