@@ -166,6 +166,26 @@ func (s *Store) PutStream(ctx context.Context, tmpDir string, r io.Reader, limit
 
 const smallPutLimit = 64 << 10
 
+// The multipart SDK treats io.ErrUnexpectedEOF from its part reader as a
+// normal short final part. Keep an interruption from the source distinct,
+// including when the same Read also supplies the last bytes of a full part.
+type uploadSource struct {
+	r   io.Reader
+	err error
+}
+
+func (s *uploadSource) Read(p []byte) (int, error) {
+	if s.err != nil {
+		return 0, s.err
+	}
+	n, err := s.r.Read(p)
+	if err != nil && err != io.EOF {
+		s.err = fmt.Errorf("read upload source: %w", err)
+		return n, s.err
+	}
+	return n, err
+}
+
 // Peek one byte past the small-object threshold. Only EOF proves that the
 // buffered prefix is the entire object. Larger streams still stage privately.
 func (s *Store) put(ctx context.Context, dir string, r io.Reader, limit, exact int64, expected contenthash.Hash,
@@ -200,12 +220,18 @@ func (s *Store) put(ctx context.Context, dir string, r io.Reader, limit, exact i
 	// cover the declared limit up to the server's 5 TiB object maximum.
 	partSize := max(int64(8<<20), (min(limit, int64(5<<40))+9999)/10000)
 	h := contenthash.NewHasher()
-	uploaded, err := s.client.Client.PutObject(ctx, s.bucket, tmp, io.TeeReader(body, h), -1,
+	src := &uploadSource{r: io.TeeReader(body, h)}
+	uploaded, err := s.client.Client.PutObject(ctx, s.bucket, tmp, src, -1,
 		minio.PutObjectOptions{PartSize: uint64(partSize), NumThreads: 1})
+	if err == nil {
+		defer s.removeTemp(ctx, tmp, uploaded.VersionID)
+	}
+	if src.err != nil {
+		return zero, false, src.err
+	}
 	if err != nil {
 		return zero, false, storageErr(err)
 	}
-	defer s.removeTemp(ctx, tmp, uploaded.VersionID)
 	if err := checkEnd(limited, uploaded.Size, exact); err != nil {
 		return zero, false, err
 	}
@@ -219,12 +245,12 @@ func (s *Store) put(ctx context.Context, dir string, r io.Reader, limit, exact i
 		return info, false, err
 	}
 	dst := minio.CopyDestOptions{Bucket: s.bucket, Object: key}
-	src := minio.CopySrcOptions{Bucket: s.bucket, Object: tmp, VersionID: uploaded.VersionID}
+	staged := minio.CopySrcOptions{Bucket: s.bucket, Object: tmp, VersionID: uploaded.VersionID}
 	var copied minio.UploadInfo
 	if info.Size <= 5<<30 {
-		copied, err = s.client.Client.CopyObject(ctx, dst, src)
+		copied, err = s.client.Client.CopyObject(ctx, dst, staged)
 	} else {
-		copied, err = s.client.ComposeObject(ctx, dst, src)
+		copied, err = s.client.ComposeObject(ctx, dst, staged)
 	}
 	if err != nil {
 		return zero, false, storageErr(err)

@@ -10,10 +10,12 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/minio/minio-go/v7"
 
+	"github.com/LUOSENGWA/MFGraph/internal/contenthash"
 	"github.com/LUOSENGWA/MFGraph/internal/ports"
 	"github.com/LUOSENGWA/MFGraph/internal/ports/porttest"
 )
@@ -97,6 +99,31 @@ func TestS3Readiness(t *testing.T) {
 	}
 	if !f.Capabilities().Versioning {
 		t.Fatal("enabled versioning was not detected")
+	}
+}
+
+func TestS3InterruptedStreamLeavesNoVersion(t *testing.T) {
+	f := testStore(t)
+	ctx := t.Context()
+	if err := f.client.EnableVersioning(ctx, f.bucket); err != nil {
+		t.Fatal(err)
+	}
+	defer f.DeleteDirectoryVersions(ctx, "ws")
+	keyOf := func(h contenthash.Hash) string { return "ws/objects/" + h.Hex() }
+	// Stop within the first part, exactly at a part boundary and in the next part.
+	data := bytes.Repeat([]byte("x"), (8<<20)+1)
+	for _, n := range []int{128 << 10, 8 << 20, len(data)} {
+		src := io.MultiReader(bytes.NewReader(data[:n]), iotest.ErrReader(io.ErrUnexpectedEOF))
+		_, created, err := f.PutStream(ctx, "ws/objects", src, 16<<20, contenthash.Hash{}, keyOf)
+		if !errors.Is(err, io.ErrUnexpectedEOF) || created {
+			t.Errorf("interrupted after %d bytes: created=%v err=%v", n, created, err)
+		}
+	}
+	for o := range f.client.Client.ListObjectsIter(ctx, f.bucket, minio.ListObjectsOptions{WithVersions: true, Recursive: true}) {
+		t.Fatalf("unexpected object after interruption: key=%q version=%q err=%v", o.Key, o.VersionID, o.Err)
+	}
+	for u := range f.client.Client.ListIncompleteUploads(ctx, f.bucket, "ws/", true) {
+		t.Errorf("unexpected unfinished upload at %q: %v", u.Key, u.Err)
 	}
 }
 
