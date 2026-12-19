@@ -392,14 +392,7 @@ func serve(ctx context.Context, cfg config.Config, ln net.Listener, logger *slog
 			}
 			return schema.check(ctx)
 		}
-		readiness[1].Check = func(ctx context.Context) error {
-			for _, backend := range backends {
-				if err := backend.Check(ctx); err != nil {
-					return err
-				}
-			}
-			return nil
-		}
+		readiness[1].Check = storageReadiness(ctx, backends, logger)
 		if cfg.Module() {
 			deps.Authz = authz.ProjectScope{}
 			ops, sink, err := hostOutbox(cfg)
