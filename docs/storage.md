@@ -7,16 +7,36 @@
 Use `MFGRAPH_BLOB_BACKEND=posix` (default) or `s3`. To configure an S3
 bucket, supply `MFGRAPH_S3_ENDPOINT`, `MFGRAPH_S3_BUCKET`, `AWS_REGION`,
 `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and optionally `AWS_SESSION_TOKEN`
-through the service environment. Keep credentials and signed links private.
+through the service environment. The adapter uses static credentials read
+at startup. It does not load AWS profiles, assume IAM roles, exchange web
+identity tokens or refresh temporary credentials. To rotate credentials,
+update the environment and restart the service before any session token
+expires. Keep credentials and signed links private.
+
 Keep both the original POSIX root and the same endpoint and bucket available
 during a switch. Existing workspaces retain their binding. An unavailable
 binding yields HTTP 503. Changing the default affects new workspaces.
 
-The adapter probes multipart and version support. Keep recorded versions
-available while referenced. When a commit packs a staged file, it reads the
-recorded version even if a delete marker hides the current key.
-Download links for whole files last at most
-15 minutes. POSIX, packs and multi-part layouts use authenticated file reads.
+### S3 readiness and writes
+
+At startup, the server writes a probe object, reads a byte range, checks
+version and multipart support, and cleans up the probe. Concurrent
+`/readyz` requests share a check. A successful S3 result is reused for five
+seconds, so an outage can take up to five seconds to appear in readiness.
+Failures are retried on the next poll. Explicit capability checks and POSIX
+readiness run without this cache.
+
+When the entire input fits in 64 KiB, the adapter checks the length and
+SHA-256 before issuing a single PUT to the final key. This includes small
+tree nodes. Larger streams use a private temporary object, or a local
+scratch file on single-PUT backends. An interrupted stream fails before
+publication. The 64 KiB buffer is independent of the small-file pack threshold.
+
+Keep recorded versions available while referenced. When a commit packs a
+staged file, it reads the recorded version even if a delete marker hides
+the current key. Download links for whole files last at most 15 minutes.
+POSIX, packs and multi-part layouts use authenticated file reads.
+
 Run `make test-s3` with a disposable service from `deploy/compose.storage-test.yml`
 and the development MySQL instance. The suite creates and removes test buckets.
 
