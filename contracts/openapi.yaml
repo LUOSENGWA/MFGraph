@@ -6,10 +6,8 @@ info:
     name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0
   description: |
-    HTTP API of MFGraph, first core slice: projects, project-level
-    workspaces with a main branch, whole-file uploads into staging, commits,
-    timeline, tree browsing, file download, diff and restore. Later slices add
-    endpoints without changing the ones below.
+    MFGraph HTTP API for projects, workspaces, branches, whole-file and
+    resumable uploads, workspace usage, commits, history, files and restore.
 
     ## Conventions
 
@@ -20,8 +18,12 @@ info:
       Unix domain socket below a module prefix (default
       `/internal/v1/mfgraph`) and takes identity headers set by the host's
       proxy instead: an internal token, the actor, its type and the project
-      of the request (optionally the actor acted for); `Authorization` is
-      ignored, and a missing or invalid header gives `401 unauthenticated`.
+      of the request, the required `<prefix>MFGraph-Capabilities` and an
+      optional workspace limit in `<prefix>MFGraph-Quota-Bytes`. Invalid
+      claims give 401. Project visibility is checked before grants.
+      An invisible resource gives 404 and a missing grant for a visible
+      resource gives 403. Session operations require write access and the
+      original actor and actor type. Reading usage requires read access.
     * **Request IDs.** A valid `X-Request-Id` request header (1–128 visible
       ASCII characters) is reused (in module mode the request ID header of
       the host's proxy comes first); otherwise the server generates a ULID.
@@ -57,7 +59,10 @@ info:
       an upload is limited by the server (16 MiB by default): a larger body
       gives `413 request_too_large` with `details.max_bytes`, and the server
       stops reading it at the limit and closes the connection. Uploads have
-      their own limit (`file_too_large`).
+      their own limit (10 GiB by default, configurable from 1 byte to 5 TiB).
+      The upload body deadline returns 408 with `details.reason` set to
+      `upload_timeout`. When the upload pool is full, polling progress,
+      sending bytes and completing a session return 429 with `Retry-After`.
     * **Pagination.** List endpoints take an opaque `cursor` and `limit`
       (default 50, maximum 500) and return `{"items": [...], "next_cursor": ...}`;
       `next_cursor` is `null` on the last page. A `cursor` that is not the
@@ -373,7 +378,8 @@ paths:
         path that a proxy can give larger upload limits.
 
         Errors: `invalid_request` (400), `unauthenticated` (401), `forbidden`
-        (403), `not_found` (404), `file_too_large` / `quota_exceeded` (413).
+        (403), `not_found` (404), `file_too_large` / `quota_exceeded` (413),
+        `rate_limited` (429), `db_unavailable` / `storage_unavailable` (503).
       parameters:
         - $ref: '#/components/parameters/WorkspaceId'
         - name: X-Content-SHA256
@@ -412,8 +418,14 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '408':
+          $ref: '#/components/responses/UploadTimeout'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/Error'
   /api/v1/workspaces/{workspace_id}/uploads:
@@ -422,7 +434,8 @@ paths:
       operationId: listUploads
       summary: List active sessions owned by this actor in the workspace
       description: |
-        Errors: invalid_request, unauthenticated, capability_denied, not_found, db_unavailable.
+        Errors: invalid_request, unauthenticated, capability_denied, not_found, db_unavailable,
+        storage_unavailable.
       parameters:
         - $ref: '#/components/parameters/WorkspaceId'
         - $ref: '#/components/parameters/RequestId'
@@ -435,12 +448,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UploadList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/Error'
     post:
@@ -448,9 +465,12 @@ paths:
       operationId: initUpload
       summary: Start a resumable upload
       description: |
-        Reserve the announced bytes and issue an initial batch of PUT URLs.
-        Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-        upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+        Reserve the announced bytes and issue up to 16 initial PUT URLs.
+        A zero-byte file has no parts. Complete it with an empty array.
+        A successful retry returns the same session and may refresh URLs.
+        Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse, invalid_path,
+        file_too_large, quota_exceeded, request_too_large, unauthenticated, capability_denied,
+        not_found, db_unavailable, storage_unavailable.
       parameters:
         - $ref: '#/components/parameters/WorkspaceId'
         - $ref: '#/components/parameters/RequestId'
@@ -486,6 +506,8 @@ paths:
           $ref: '#/components/responses/UnsupportedMediaType'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/Error'
   /api/v1/uploads/{upload_id}:
@@ -494,9 +516,11 @@ paths:
       operationId: getUpload
       summary: Read upload progress
       description: |
-        Returns received part ETags and missing numbers. An expired session returns 410.
-        Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-        upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+        Return uploaded ETags and missing numbers. On a versioned store this
+        can verify up to four more contiguous parts per poll. If a frozen
+        version is lost, poll again and send only the missing parts.
+        Errors: invalid_request, conflict, upload_expired, rate_limited, unauthenticated,
+        capability_denied, not_found, db_unavailable, storage_unavailable.
       parameters:
         - $ref: '#/components/parameters/UploadId'
         - $ref: '#/components/parameters/RequestId'
@@ -519,6 +543,10 @@ paths:
           $ref: '#/components/responses/Conflict'
         '410':
           $ref: '#/components/responses/Gone'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/Error'
     delete:
@@ -527,8 +555,8 @@ paths:
       summary: Abort the upload and release its reservation
       description: |
         Aborting twice is safe. Completing an upload and aborting it are mutually exclusive.
-        Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-        upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+        Errors: invalid_request, conflict, upload_expired, unauthenticated, capability_denied,
+        not_found, db_unavailable, storage_unavailable.
       parameters:
         - $ref: '#/components/parameters/UploadId'
         - $ref: '#/components/parameters/RequestId'
@@ -547,6 +575,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '410':
           $ref: '#/components/responses/Gone'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/Error'
   /api/v1/uploads/{upload_id}/parts:
@@ -555,9 +585,11 @@ paths:
       operationId: signUploadParts
       summary: Issue URLs for requested part numbers
       description: |
-        Request a fresh batch when signatures expire. Use a fresh idempotency key to renew a signed URL.
-        Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-        upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+        Request 1 to 100 distinct part numbers. A retry signs fresh URLs
+        for an active session. Presigned PUTs expire within 15 minutes.
+        Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+        request_too_large, unauthenticated, capability_denied, not_found, db_unavailable,
+        storage_unavailable.
       parameters:
         - $ref: '#/components/parameters/UploadId'
         - $ref: '#/components/parameters/RequestId'
@@ -593,16 +625,18 @@ paths:
           $ref: '#/components/responses/UnsupportedMediaType'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/Error'
     put:
       tags: [uploads]
       operationId: putUploadPart
-      summary: Send a part to the standalone module relay
+      summary: Send one part through the upload relay
       description: |
         Use the issued PUT URL, with the expected number of bytes. POSIX part ETags identify their contents.
-        Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-        upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+        Errors: invalid_request, conflict, upload_expired, rate_limited, unauthenticated,
+        capability_denied, not_found, db_unavailable, storage_unavailable.
       parameters:
         - $ref: '#/components/parameters/UploadId'
         - $ref: '#/components/parameters/RequestId'
@@ -619,7 +653,7 @@ paths:
               format: binary
       responses:
         '200':
-          description: Send a part to the standalone module relay.
+          description: Send one part through the upload relay.
           headers:
             ETag:
               required: true
@@ -632,10 +666,16 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '408':
+          $ref: '#/components/responses/UploadTimeout'
         '409':
           $ref: '#/components/responses/Conflict'
         '410':
           $ref: '#/components/responses/Gone'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/Error'
   /api/v1/uploads/{upload_id}/complete:
@@ -644,9 +684,13 @@ paths:
       operationId: completeUpload
       summary: Verify all parts and stage the file
       description: |
-        Supply every ETag in part-number order. Repeating the same completed manifest returns its receipt without moving any branch.
-        Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-        upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+        Supply every ETag in part-number order. A matching retry returns
+        the original receipt. A different manifest for a completed session
+        returns 409. If the whole-file digest fails, correct parts and retry.
+        Completion settles the reservation without moving a branch.
+        Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+        quota_exceeded, request_too_large, rate_limited, unauthenticated, capability_denied,
+        not_found, db_unavailable, storage_unavailable.
       parameters:
         - $ref: '#/components/parameters/UploadId'
         - $ref: '#/components/parameters/RequestId'
@@ -682,6 +726,10 @@ paths:
           $ref: '#/components/responses/UnsupportedMediaType'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/Error'
   /api/v1/objects/{workspace_id}:
@@ -705,7 +753,8 @@ paths:
         `400 invalid_request` with `details.reason` = `checksum_mismatch`.
 
         Errors: `invalid_request` (400), `unauthenticated` (401), `forbidden`
-        (403), `not_found` (404), `file_too_large` / `quota_exceeded` (413).
+        (403), `not_found` (404), `file_too_large` / `quota_exceeded` (413),
+        `rate_limited` (429), `db_unavailable` / `storage_unavailable` (503).
       parameters:
         - $ref: '#/components/parameters/WorkspaceId'
         - name: X-Content-SHA256
@@ -744,8 +793,14 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '408':
+          $ref: '#/components/responses/UploadTimeout'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/Error'
   /api/v1/workspaces/{workspace_id}/commits:
@@ -1142,8 +1197,8 @@ paths:
       operationId: getWorkspaceUsage
       summary: Read storage usage and the current workspace limit
       description: |
-        Errors: invalid_request, unauthenticated, capability_denied, not_found,
-        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+        Errors: invalid_request, unauthenticated, capability_denied, not_found, db_unavailable,
+        storage_unavailable.
       parameters:
         - $ref: '#/components/parameters/RequestId'
         - $ref: '#/components/parameters/WorkspaceId'
@@ -1162,10 +1217,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '410':
-          $ref: '#/components/responses/Gone'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/Error'
 components:
@@ -1276,13 +1329,13 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     Unauthenticated:
-      description: '`unauthenticated`: missing or unknown bearer token.'
+      description: '`unauthenticated` for missing or invalid credentials or module claims.'
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
     Forbidden:
-      description: '`forbidden`: the caller can see the resource but may not change it.'
+      description: '`forbidden` or `capability_denied` for a visible resource.'
       content:
         application/json:
           schema:
@@ -1306,7 +1359,7 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     PayloadTooLarge:
-      description: '`file_too_large` or `quota_exceeded`.'
+      description: '`file_too_large`, `request_too_large` or `quota_exceeded`.'
       content:
         application/json:
           schema:
@@ -1325,6 +1378,21 @@ components:
             $ref: '#/components/schemas/Error'
     UnprocessableEntity:
       description: '`invalid_path`, with `details.kind` (`PathErrorKind`) naming the violated rule.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    UploadTimeout:
+      description: 'The request body timed out (invalid_request, reason upload_timeout).'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    RateLimited:
+      description: 'The upload pool is full. Retry after the indicated delay.'
+      headers:
+        Retry-After:
+          schema: {type: integer, minimum: 1}
       content:
         application/json:
           schema:

@@ -950,6 +950,9 @@ type NotFound = Error
 // PayloadTooLarge defines model for PayloadTooLarge.
 type PayloadTooLarge = Error
 
+// RateLimited defines model for RateLimited.
+type RateLimited = Error
+
 // RequestTooLarge defines model for RequestTooLarge.
 type RequestTooLarge = Error
 
@@ -964,6 +967,9 @@ type UnprocessableEntity = Error
 
 // UnsupportedMediaType defines model for UnsupportedMediaType.
 type UnsupportedMediaType = Error
+
+// UploadTimeout defines model for UploadTimeout.
+type UploadTimeout = Error
 
 // UploadObjectParams defines parameters for UploadObject.
 type UploadObjectParams struct {
@@ -1229,7 +1235,7 @@ type ServerInterface interface {
 	// SignUploadParts Issue URLs for requested part numbers
 	// (POST /api/v1/uploads/{upload_id}/parts)
 	SignUploadParts(w http.ResponseWriter, r *http.Request, uploadId UploadId, params SignUploadPartsParams)
-	// PutUploadPart Send a part to the standalone module relay
+	// PutUploadPart Send one part through the upload relay
 	// (PUT /api/v1/uploads/{upload_id}/parts)
 	PutUploadPart(w http.ResponseWriter, r *http.Request, uploadId UploadId, params PutUploadPartParams)
 	// CreateWorkspace Create a project-level workspace and its main branch
@@ -3006,6 +3012,15 @@ type NotFoundJSONResponse Error
 
 type PayloadTooLargeJSONResponse Error
 
+type RateLimitedResponseHeaders struct {
+	RetryAfter *int
+}
+type RateLimitedJSONResponse struct {
+	Body Error
+
+	Headers RateLimitedResponseHeaders
+}
+
 type RequestTooLargeJSONResponse Error
 
 type ServiceUnavailableJSONResponse Error
@@ -3015,6 +3030,8 @@ type UnauthenticatedJSONResponse Error
 type UnprocessableEntityJSONResponse Error
 
 type UnsupportedMediaTypeJSONResponse Error
+
+type UploadTimeoutJSONResponse Error
 
 type UploadObjectRequestObject struct {
 	WorkspaceId WorkspaceId `json:"workspace_id"`
@@ -3110,6 +3127,20 @@ func (response UploadObject404JSONResponse) VisitUploadObjectResponse(w http.Res
 	return err
 }
 
+type UploadObject408JSONResponse struct{ UploadTimeoutJSONResponse }
+
+func (response UploadObject408JSONResponse) VisitUploadObjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(408)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type UploadObject413JSONResponse struct{ PayloadTooLargeJSONResponse }
 
 func (response UploadObject413JSONResponse) VisitUploadObjectResponse(w http.ResponseWriter) error {
@@ -3120,6 +3151,37 @@ func (response UploadObject413JSONResponse) VisitUploadObjectResponse(w http.Res
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadObject429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response UploadObject429JSONResponse) VisitUploadObjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadObject503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response UploadObject503JSONResponse) VisitUploadObjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -4063,6 +4125,20 @@ func (response AbortUpload410JSONResponse) VisitAbortUploadResponse(w http.Respo
 	return err
 }
 
+type AbortUpload503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response AbortUpload503JSONResponse) VisitAbortUploadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type AbortUploaddefaultJSONResponse struct {
 	Body       Error
 	StatusCode int
@@ -4183,6 +4259,37 @@ func (response GetUpload410JSONResponse) VisitGetUploadResponse(w http.ResponseW
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUpload429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response GetUpload429JSONResponse) VisitGetUploadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUpload503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response GetUpload503JSONResponse) VisitGetUploadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -4358,6 +4465,37 @@ func (response CompleteUpload422JSONResponse) VisitCompleteUploadResponse(w http
 	return err
 }
 
+type CompleteUpload429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response CompleteUpload429JSONResponse) VisitCompleteUploadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompleteUpload503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response CompleteUpload503JSONResponse) VisitCompleteUploadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CompleteUploaddefaultJSONResponse struct {
 	Body       Error
 	StatusCode int
@@ -4529,6 +4667,20 @@ func (response SignUploadParts422JSONResponse) VisitSignUploadPartsResponse(w ht
 	return err
 }
 
+type SignUploadParts503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response SignUploadParts503JSONResponse) VisitSignUploadPartsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SignUploadPartsdefaultJSONResponse struct {
 	Body       Error
 	StatusCode int
@@ -4626,6 +4778,20 @@ func (response PutUploadPart404JSONResponse) VisitPutUploadPartResponse(w http.R
 	return err
 }
 
+type PutUploadPart408JSONResponse struct{ UploadTimeoutJSONResponse }
+
+func (response PutUploadPart408JSONResponse) VisitPutUploadPartResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(408)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type PutUploadPart409JSONResponse struct{ ConflictJSONResponse }
 
 func (response PutUploadPart409JSONResponse) VisitPutUploadPartResponse(w http.ResponseWriter) error {
@@ -4650,6 +4816,37 @@ func (response PutUploadPart410JSONResponse) VisitPutUploadPartResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutUploadPart429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response PutUploadPart429JSONResponse) VisitPutUploadPartResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutUploadPart503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response PutUploadPart503JSONResponse) VisitPutUploadPartResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -5226,6 +5423,20 @@ func (response PutObject404JSONResponse) VisitPutObjectResponse(w http.ResponseW
 	return err
 }
 
+type PutObject408JSONResponse struct{ UploadTimeoutJSONResponse }
+
+func (response PutObject408JSONResponse) VisitPutObjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(408)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type PutObject413JSONResponse struct{ PayloadTooLargeJSONResponse }
 
 func (response PutObject413JSONResponse) VisitPutObjectResponse(w http.ResponseWriter) error {
@@ -5236,6 +5447,37 @@ func (response PutObject413JSONResponse) VisitPutObjectResponse(w http.ResponseW
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutObject429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response PutObject429JSONResponse) VisitPutObjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutObject503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response PutObject503JSONResponse) VisitPutObjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -5362,6 +5604,20 @@ func (response ListUploads200JSONResponse) VisitListUploadsResponse(w http.Respo
 	return err
 }
 
+type ListUploads400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ListUploads400JSONResponse) VisitListUploadsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListUploads401JSONResponse struct{ UnauthenticatedJSONResponse }
 
 func (response ListUploads401JSONResponse) VisitListUploadsResponse(w http.ResponseWriter) error {
@@ -5400,6 +5656,20 @@ func (response ListUploads404JSONResponse) VisitListUploadsResponse(w http.Respo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUploads503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response ListUploads503JSONResponse) VisitListUploadsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -5575,6 +5845,20 @@ func (response InitUpload422JSONResponse) VisitInitUploadResponse(w http.Respons
 	return err
 }
 
+type InitUpload503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response InitUpload503JSONResponse) VisitInitUploadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type InitUploaddefaultJSONResponse struct {
 	Body       Error
 	StatusCode int
@@ -5671,30 +5955,16 @@ func (response GetWorkspaceUsage404JSONResponse) VisitGetWorkspaceUsageResponse(
 	return err
 }
 
-type GetWorkspaceUsage409JSONResponse struct{ ConflictJSONResponse }
+type GetWorkspaceUsage503JSONResponse struct{ ServiceUnavailableJSONResponse }
 
-func (response GetWorkspaceUsage409JSONResponse) VisitGetWorkspaceUsageResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetWorkspaceUsage410JSONResponse struct{ GoneJSONResponse }
-
-func (response GetWorkspaceUsage410JSONResponse) VisitGetWorkspaceUsageResponse(w http.ResponseWriter) error {
+func (response GetWorkspaceUsage503JSONResponse) VisitGetWorkspaceUsageResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(410)
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -5846,7 +6116,7 @@ type StrictServerInterface interface {
 	// SignUploadParts Issue URLs for requested part numbers
 	// (POST /api/v1/uploads/{upload_id}/parts)
 	SignUploadParts(ctx context.Context, request SignUploadPartsRequestObject) (SignUploadPartsResponseObject, error)
-	// PutUploadPart Send a part to the standalone module relay
+	// PutUploadPart Send one part through the upload relay
 	// (PUT /api/v1/uploads/{upload_id}/parts)
 	PutUploadPart(ctx context.Context, request PutUploadPartRequestObject) (PutUploadPartResponseObject, error)
 	// CreateWorkspace Create a project-level workspace and its main branch

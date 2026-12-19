@@ -107,7 +107,8 @@ type ClientInterface interface {
 	// `400 invalid_request` with `details.reason` = `checksum_mismatch`.
 	//
 	// Errors: `invalid_request` (400), `unauthenticated` (401), `forbidden`
-	// (403), `not_found` (404), `file_too_large` / `quota_exceeded` (413).
+	// (403), `not_found` (404), `file_too_large` / `quota_exceeded` (413),
+	// `rate_limited` (429), `db_unavailable` / `storage_unavailable` (503).
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -273,26 +274,32 @@ type ClientInterface interface {
 	// AbortUpload Abort the upload and release its reservation
 	//
 	// Aborting twice is safe. Completing an upload and aborting it are mutually exclusive.
-	// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-	// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+	// Errors: invalid_request, conflict, upload_expired, unauthenticated, capability_denied,
+	// not_found, db_unavailable, storage_unavailable.
 	//
 	// Corresponds with DELETE /api/v1/uploads/{upload_id} (the `AbortUpload` operationId).
 	AbortUpload(ctx context.Context, uploadId UploadId, params *AbortUploadParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetUpload Read upload progress
 	//
-	// Returns received part ETags and missing numbers. An expired session returns 410.
-	// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-	// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+	// Return uploaded ETags and missing numbers. On a versioned store this
+	// can verify up to four more contiguous parts per poll. If a frozen
+	// version is lost, poll again and send only the missing parts.
+	// Errors: invalid_request, conflict, upload_expired, rate_limited, unauthenticated,
+	// capability_denied, not_found, db_unavailable, storage_unavailable.
 	//
 	// Corresponds with GET /api/v1/uploads/{upload_id} (the `GetUpload` operationId).
 	GetUpload(ctx context.Context, uploadId UploadId, params *GetUploadParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CompleteUploadWithBody Verify all parts and stage the file
 	//
-	// Supply every ETag in part-number order. Repeating the same completed manifest returns its receipt without moving any branch.
-	// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-	// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+	// Supply every ETag in part-number order. A matching retry returns
+	// the original receipt. A different manifest for a completed session
+	// returns 409. If the whole-file digest fails, correct parts and retry.
+	// Completion settles the reservation without moving a branch.
+	// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+	// quota_exceeded, request_too_large, rate_limited, unauthenticated, capability_denied,
+	// not_found, db_unavailable, storage_unavailable.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -301,9 +308,13 @@ type ClientInterface interface {
 
 	// CompleteUpload Verify all parts and stage the file
 	//
-	// Supply every ETag in part-number order. Repeating the same completed manifest returns its receipt without moving any branch.
-	// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-	// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+	// Supply every ETag in part-number order. A matching retry returns
+	// the original receipt. A different manifest for a completed session
+	// returns 409. If the whole-file digest fails, correct parts and retry.
+	// Completion settles the reservation without moving a branch.
+	// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+	// quota_exceeded, request_too_large, rate_limited, unauthenticated, capability_denied,
+	// not_found, db_unavailable, storage_unavailable.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -312,9 +323,11 @@ type ClientInterface interface {
 
 	// SignUploadPartsWithBody Issue URLs for requested part numbers
 	//
-	// Request a fresh batch when signatures expire. Use a fresh idempotency key to renew a signed URL.
-	// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-	// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+	// Request 1 to 100 distinct part numbers. A retry signs fresh URLs
+	// for an active session. Presigned PUTs expire within 15 minutes.
+	// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+	// request_too_large, unauthenticated, capability_denied, not_found, db_unavailable,
+	// storage_unavailable.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -323,20 +336,22 @@ type ClientInterface interface {
 
 	// SignUploadParts Issue URLs for requested part numbers
 	//
-	// Request a fresh batch when signatures expire. Use a fresh idempotency key to renew a signed URL.
-	// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-	// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+	// Request 1 to 100 distinct part numbers. A retry signs fresh URLs
+	// for an active session. Presigned PUTs expire within 15 minutes.
+	// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+	// request_too_large, unauthenticated, capability_denied, not_found, db_unavailable,
+	// storage_unavailable.
 	//
 	// Takes a body of the `application/json` content type.
 	//
 	// Corresponds with POST /api/v1/uploads/{upload_id}/parts (the `SignUploadParts` operationId).
 	SignUploadParts(ctx context.Context, uploadId UploadId, params *SignUploadPartsParams, body SignUploadPartsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// PutUploadPartWithBody Send a part to the standalone module relay
+	// PutUploadPartWithBody Send one part through the upload relay
 	//
 	// Use the issued PUT URL, with the expected number of bytes. POSIX part ETags identify their contents.
-	// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-	// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+	// Errors: invalid_request, conflict, upload_expired, rate_limited, unauthenticated,
+	// capability_denied, not_found, db_unavailable, storage_unavailable.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -507,7 +522,8 @@ type ClientInterface interface {
 	// path that a proxy can give larger upload limits.
 	//
 	// Errors: `invalid_request` (400), `unauthenticated` (401), `forbidden`
-	// (403), `not_found` (404), `file_too_large` / `quota_exceeded` (413).
+	// (403), `not_found` (404), `file_too_large` / `quota_exceeded` (413),
+	// `rate_limited` (429), `db_unavailable` / `storage_unavailable` (503).
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -527,16 +543,20 @@ type ClientInterface interface {
 
 	// ListUploads List active sessions owned by this actor in the workspace
 	//
-	// Errors: invalid_request, unauthenticated, capability_denied, not_found, db_unavailable.
+	// Errors: invalid_request, unauthenticated, capability_denied, not_found, db_unavailable,
+	// storage_unavailable.
 	//
 	// Corresponds with GET /api/v1/workspaces/{workspace_id}/uploads (the `ListUploads` operationId).
 	ListUploads(ctx context.Context, workspaceId WorkspaceId, params *ListUploadsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// InitUploadWithBody Start a resumable upload
 	//
-	// Reserve the announced bytes and issue an initial batch of PUT URLs.
-	// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-	// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+	// Reserve the announced bytes and issue up to 16 initial PUT URLs.
+	// A zero-byte file has no parts. Complete it with an empty array.
+	// A successful retry returns the same session and may refresh URLs.
+	// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse, invalid_path,
+	// file_too_large, quota_exceeded, request_too_large, unauthenticated, capability_denied,
+	// not_found, db_unavailable, storage_unavailable.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -545,9 +565,12 @@ type ClientInterface interface {
 
 	// InitUpload Start a resumable upload
 	//
-	// Reserve the announced bytes and issue an initial batch of PUT URLs.
-	// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-	// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+	// Reserve the announced bytes and issue up to 16 initial PUT URLs.
+	// A zero-byte file has no parts. Complete it with an empty array.
+	// A successful retry returns the same session and may refresh URLs.
+	// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse, invalid_path,
+	// file_too_large, quota_exceeded, request_too_large, unauthenticated, capability_denied,
+	// not_found, db_unavailable, storage_unavailable.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -556,8 +579,8 @@ type ClientInterface interface {
 
 	// GetWorkspaceUsage Read storage usage and the current workspace limit
 	//
-	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// Errors: invalid_request, unauthenticated, capability_denied, not_found, db_unavailable,
+	// storage_unavailable.
 	//
 	// Corresponds with GET /api/v1/workspaces/{workspace_id}/usage (the `GetWorkspaceUsage` operationId).
 	GetWorkspaceUsage(ctx context.Context, workspaceId WorkspaceId, params *GetWorkspaceUsageParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -599,7 +622,8 @@ type ClientInterface interface {
 // `400 invalid_request` with `details.reason` = `checksum_mismatch`.
 //
 // Errors: `invalid_request` (400), `unauthenticated` (401), `forbidden`
-// (403), `not_found` (404), `file_too_large` / `quota_exceeded` (413).
+// (403), `not_found` (404), `file_too_large` / `quota_exceeded` (413),
+// `rate_limited` (429), `db_unavailable` / `storage_unavailable` (503).
 //
 // Takes any type of body and a specified content type.
 //
@@ -865,8 +889,8 @@ func (c *Client) ListSnapshotTree(ctx context.Context, snapshotId SnapshotId, pa
 // AbortUpload Abort the upload and release its reservation
 //
 // Aborting twice is safe. Completing an upload and aborting it are mutually exclusive.
-// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+// Errors: invalid_request, conflict, upload_expired, unauthenticated, capability_denied,
+// not_found, db_unavailable, storage_unavailable.
 //
 // Corresponds with DELETE /api/v1/uploads/{upload_id} (the `AbortUpload` operationId).
 func (c *Client) AbortUpload(ctx context.Context, uploadId UploadId, params *AbortUploadParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -883,9 +907,11 @@ func (c *Client) AbortUpload(ctx context.Context, uploadId UploadId, params *Abo
 
 // GetUpload Read upload progress
 //
-// Returns received part ETags and missing numbers. An expired session returns 410.
-// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+// Return uploaded ETags and missing numbers. On a versioned store this
+// can verify up to four more contiguous parts per poll. If a frozen
+// version is lost, poll again and send only the missing parts.
+// Errors: invalid_request, conflict, upload_expired, rate_limited, unauthenticated,
+// capability_denied, not_found, db_unavailable, storage_unavailable.
 //
 // Corresponds with GET /api/v1/uploads/{upload_id} (the `GetUpload` operationId).
 func (c *Client) GetUpload(ctx context.Context, uploadId UploadId, params *GetUploadParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -902,9 +928,13 @@ func (c *Client) GetUpload(ctx context.Context, uploadId UploadId, params *GetUp
 
 // CompleteUploadWithBody Verify all parts and stage the file
 //
-// Supply every ETag in part-number order. Repeating the same completed manifest returns its receipt without moving any branch.
-// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+// Supply every ETag in part-number order. A matching retry returns
+// the original receipt. A different manifest for a completed session
+// returns 409. If the whole-file digest fails, correct parts and retry.
+// Completion settles the reservation without moving a branch.
+// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+// quota_exceeded, request_too_large, rate_limited, unauthenticated, capability_denied,
+// not_found, db_unavailable, storage_unavailable.
 //
 // Takes any type of body and a specified content type.
 //
@@ -923,9 +953,13 @@ func (c *Client) CompleteUploadWithBody(ctx context.Context, uploadId UploadId, 
 
 // CompleteUpload Verify all parts and stage the file
 //
-// Supply every ETag in part-number order. Repeating the same completed manifest returns its receipt without moving any branch.
-// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+// Supply every ETag in part-number order. A matching retry returns
+// the original receipt. A different manifest for a completed session
+// returns 409. If the whole-file digest fails, correct parts and retry.
+// Completion settles the reservation without moving a branch.
+// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+// quota_exceeded, request_too_large, rate_limited, unauthenticated, capability_denied,
+// not_found, db_unavailable, storage_unavailable.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -944,9 +978,11 @@ func (c *Client) CompleteUpload(ctx context.Context, uploadId UploadId, params *
 
 // SignUploadPartsWithBody Issue URLs for requested part numbers
 //
-// Request a fresh batch when signatures expire. Use a fresh idempotency key to renew a signed URL.
-// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+// Request 1 to 100 distinct part numbers. A retry signs fresh URLs
+// for an active session. Presigned PUTs expire within 15 minutes.
+// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+// request_too_large, unauthenticated, capability_denied, not_found, db_unavailable,
+// storage_unavailable.
 //
 // Takes any type of body and a specified content type.
 //
@@ -965,9 +1001,11 @@ func (c *Client) SignUploadPartsWithBody(ctx context.Context, uploadId UploadId,
 
 // SignUploadParts Issue URLs for requested part numbers
 //
-// Request a fresh batch when signatures expire. Use a fresh idempotency key to renew a signed URL.
-// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+// Request 1 to 100 distinct part numbers. A retry signs fresh URLs
+// for an active session. Presigned PUTs expire within 15 minutes.
+// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+// request_too_large, unauthenticated, capability_denied, not_found, db_unavailable,
+// storage_unavailable.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -984,11 +1022,11 @@ func (c *Client) SignUploadParts(ctx context.Context, uploadId UploadId, params 
 	return c.Client.Do(req)
 }
 
-// PutUploadPartWithBody Send a part to the standalone module relay
+// PutUploadPartWithBody Send one part through the upload relay
 //
 // Use the issued PUT URL, with the expected number of bytes. POSIX part ETags identify their contents.
-// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+// Errors: invalid_request, conflict, upload_expired, rate_limited, unauthenticated,
+// capability_denied, not_found, db_unavailable, storage_unavailable.
 //
 // Takes any type of body and a specified content type.
 //
@@ -1229,7 +1267,8 @@ func (c *Client) CreateCommit(ctx context.Context, workspaceId WorkspaceId, para
 // path that a proxy can give larger upload limits.
 //
 // Errors: `invalid_request` (400), `unauthenticated` (401), `forbidden`
-// (403), `not_found` (404), `file_too_large` / `quota_exceeded` (413).
+// (403), `not_found` (404), `file_too_large` / `quota_exceeded` (413),
+// `rate_limited` (429), `db_unavailable` / `storage_unavailable` (503).
 //
 // Takes any type of body and a specified content type.
 //
@@ -1269,7 +1308,8 @@ func (c *Client) GetTimeline(ctx context.Context, workspaceId WorkspaceId, param
 
 // ListUploads List active sessions owned by this actor in the workspace
 //
-// Errors: invalid_request, unauthenticated, capability_denied, not_found, db_unavailable.
+// Errors: invalid_request, unauthenticated, capability_denied, not_found, db_unavailable,
+// storage_unavailable.
 //
 // Corresponds with GET /api/v1/workspaces/{workspace_id}/uploads (the `ListUploads` operationId).
 func (c *Client) ListUploads(ctx context.Context, workspaceId WorkspaceId, params *ListUploadsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1286,9 +1326,12 @@ func (c *Client) ListUploads(ctx context.Context, workspaceId WorkspaceId, param
 
 // InitUploadWithBody Start a resumable upload
 //
-// Reserve the announced bytes and issue an initial batch of PUT URLs.
-// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+// Reserve the announced bytes and issue up to 16 initial PUT URLs.
+// A zero-byte file has no parts. Complete it with an empty array.
+// A successful retry returns the same session and may refresh URLs.
+// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse, invalid_path,
+// file_too_large, quota_exceeded, request_too_large, unauthenticated, capability_denied,
+// not_found, db_unavailable, storage_unavailable.
 //
 // Takes any type of body and a specified content type.
 //
@@ -1307,9 +1350,12 @@ func (c *Client) InitUploadWithBody(ctx context.Context, workspaceId WorkspaceId
 
 // InitUpload Start a resumable upload
 //
-// Reserve the announced bytes and issue an initial batch of PUT URLs.
-// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+// Reserve the announced bytes and issue up to 16 initial PUT URLs.
+// A zero-byte file has no parts. Complete it with an empty array.
+// A successful retry returns the same session and may refresh URLs.
+// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse, invalid_path,
+// file_too_large, quota_exceeded, request_too_large, unauthenticated, capability_denied,
+// not_found, db_unavailable, storage_unavailable.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -1328,8 +1374,8 @@ func (c *Client) InitUpload(ctx context.Context, workspaceId WorkspaceId, params
 
 // GetWorkspaceUsage Read storage usage and the current workspace limit
 //
-// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// Errors: invalid_request, unauthenticated, capability_denied, not_found, db_unavailable,
+// storage_unavailable.
 //
 // Corresponds with GET /api/v1/workspaces/{workspace_id}/usage (the `GetWorkspaceUsage` operationId).
 func (c *Client) GetWorkspaceUsage(ctx context.Context, workspaceId WorkspaceId, params *GetWorkspaceUsageParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -3087,7 +3133,8 @@ type ClientWithResponsesInterface interface {
 	// `400 invalid_request` with `details.reason` = `checksum_mismatch`.
 	//
 	// Errors: `invalid_request` (400), `unauthenticated` (401), `forbidden`
-	// (403), `not_found` (404), `file_too_large` / `quota_exceeded` (413).
+	// (403), `not_found` (404), `file_too_large` / `quota_exceeded` (413),
+	// `rate_limited` (429), `db_unavailable` / `storage_unavailable` (503).
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -3263,8 +3310,8 @@ type ClientWithResponsesInterface interface {
 	// AbortUploadWithResponse Abort the upload and release its reservation
 	//
 	// Aborting twice is safe. Completing an upload and aborting it are mutually exclusive.
-	// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-	// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+	// Errors: invalid_request, conflict, upload_expired, unauthenticated, capability_denied,
+	// not_found, db_unavailable, storage_unavailable.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -3273,9 +3320,11 @@ type ClientWithResponsesInterface interface {
 
 	// GetUploadWithResponse Read upload progress
 	//
-	// Returns received part ETags and missing numbers. An expired session returns 410.
-	// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-	// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+	// Return uploaded ETags and missing numbers. On a versioned store this
+	// can verify up to four more contiguous parts per poll. If a frozen
+	// version is lost, poll again and send only the missing parts.
+	// Errors: invalid_request, conflict, upload_expired, rate_limited, unauthenticated,
+	// capability_denied, not_found, db_unavailable, storage_unavailable.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -3284,9 +3333,13 @@ type ClientWithResponsesInterface interface {
 
 	// CompleteUploadWithBodyWithResponse Verify all parts and stage the file
 	//
-	// Supply every ETag in part-number order. Repeating the same completed manifest returns its receipt without moving any branch.
-	// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-	// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+	// Supply every ETag in part-number order. A matching retry returns
+	// the original receipt. A different manifest for a completed session
+	// returns 409. If the whole-file digest fails, correct parts and retry.
+	// Completion settles the reservation without moving a branch.
+	// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+	// quota_exceeded, request_too_large, rate_limited, unauthenticated, capability_denied,
+	// not_found, db_unavailable, storage_unavailable.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -3295,9 +3348,13 @@ type ClientWithResponsesInterface interface {
 
 	// CompleteUploadWithResponse Verify all parts and stage the file
 	//
-	// Supply every ETag in part-number order. Repeating the same completed manifest returns its receipt without moving any branch.
-	// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-	// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+	// Supply every ETag in part-number order. A matching retry returns
+	// the original receipt. A different manifest for a completed session
+	// returns 409. If the whole-file digest fails, correct parts and retry.
+	// Completion settles the reservation without moving a branch.
+	// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+	// quota_exceeded, request_too_large, rate_limited, unauthenticated, capability_denied,
+	// not_found, db_unavailable, storage_unavailable.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -3306,9 +3363,11 @@ type ClientWithResponsesInterface interface {
 
 	// SignUploadPartsWithBodyWithResponse Issue URLs for requested part numbers
 	//
-	// Request a fresh batch when signatures expire. Use a fresh idempotency key to renew a signed URL.
-	// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-	// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+	// Request 1 to 100 distinct part numbers. A retry signs fresh URLs
+	// for an active session. Presigned PUTs expire within 15 minutes.
+	// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+	// request_too_large, unauthenticated, capability_denied, not_found, db_unavailable,
+	// storage_unavailable.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -3317,20 +3376,22 @@ type ClientWithResponsesInterface interface {
 
 	// SignUploadPartsWithResponse Issue URLs for requested part numbers
 	//
-	// Request a fresh batch when signatures expire. Use a fresh idempotency key to renew a signed URL.
-	// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-	// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+	// Request 1 to 100 distinct part numbers. A retry signs fresh URLs
+	// for an active session. Presigned PUTs expire within 15 minutes.
+	// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+	// request_too_large, unauthenticated, capability_denied, not_found, db_unavailable,
+	// storage_unavailable.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /api/v1/uploads/{upload_id}/parts (the `SignUploadParts` operationId).
 	SignUploadPartsWithResponse(ctx context.Context, uploadId UploadId, params *SignUploadPartsParams, body SignUploadPartsJSONRequestBody, reqEditors ...RequestEditorFn) (*SignUploadPartsResponse, error)
 
-	// PutUploadPartWithBodyWithResponse Send a part to the standalone module relay
+	// PutUploadPartWithBodyWithResponse Send one part through the upload relay
 	//
 	// Use the issued PUT URL, with the expected number of bytes. POSIX part ETags identify their contents.
-	// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-	// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+	// Errors: invalid_request, conflict, upload_expired, rate_limited, unauthenticated,
+	// capability_denied, not_found, db_unavailable, storage_unavailable.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -3505,7 +3566,8 @@ type ClientWithResponsesInterface interface {
 	// path that a proxy can give larger upload limits.
 	//
 	// Errors: `invalid_request` (400), `unauthenticated` (401), `forbidden`
-	// (403), `not_found` (404), `file_too_large` / `quota_exceeded` (413).
+	// (403), `not_found` (404), `file_too_large` / `quota_exceeded` (413),
+	// `rate_limited` (429), `db_unavailable` / `storage_unavailable` (503).
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -3527,7 +3589,8 @@ type ClientWithResponsesInterface interface {
 
 	// ListUploadsWithResponse List active sessions owned by this actor in the workspace
 	//
-	// Errors: invalid_request, unauthenticated, capability_denied, not_found, db_unavailable.
+	// Errors: invalid_request, unauthenticated, capability_denied, not_found, db_unavailable,
+	// storage_unavailable.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -3536,9 +3599,12 @@ type ClientWithResponsesInterface interface {
 
 	// InitUploadWithBodyWithResponse Start a resumable upload
 	//
-	// Reserve the announced bytes and issue an initial batch of PUT URLs.
-	// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-	// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+	// Reserve the announced bytes and issue up to 16 initial PUT URLs.
+	// A zero-byte file has no parts. Complete it with an empty array.
+	// A successful retry returns the same session and may refresh URLs.
+	// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse, invalid_path,
+	// file_too_large, quota_exceeded, request_too_large, unauthenticated, capability_denied,
+	// not_found, db_unavailable, storage_unavailable.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -3547,9 +3613,12 @@ type ClientWithResponsesInterface interface {
 
 	// InitUploadWithResponse Start a resumable upload
 	//
-	// Reserve the announced bytes and issue an initial batch of PUT URLs.
-	// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-	// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+	// Reserve the announced bytes and issue up to 16 initial PUT URLs.
+	// A zero-byte file has no parts. Complete it with an empty array.
+	// A successful retry returns the same session and may refresh URLs.
+	// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse, invalid_path,
+	// file_too_large, quota_exceeded, request_too_large, unauthenticated, capability_denied,
+	// not_found, db_unavailable, storage_unavailable.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -3558,8 +3627,8 @@ type ClientWithResponsesInterface interface {
 
 	// GetWorkspaceUsageWithResponse Read storage usage and the current workspace limit
 	//
-	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// Errors: invalid_request, unauthenticated, capability_denied, not_found, db_unavailable,
+	// storage_unavailable.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -3590,6 +3659,11 @@ type ClientWithResponsesInterface interface {
 	GetReadyzWithResponse(ctx context.Context, params *GetReadyzParams, reqEditors ...RequestEditorFn) (*GetReadyzResponse, error)
 }
 
+// UploadObjectResponse429Headers the declared response headers of an HTTP 429 response for UploadObject
+type UploadObjectResponse429Headers struct {
+	RetryAfter *int
+}
+
 type UploadObjectResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -3605,10 +3679,18 @@ type UploadObjectResponse struct {
 	JSON403 *Forbidden
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
+	// JSON408 the response for an HTTP 408 `application/json` response
+	JSON408 *UploadTimeout
 	// JSON413 the response for an HTTP 413 `application/json` response
 	JSON413 *PayloadTooLarge
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *RateLimited
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *UploadObjectResponse429Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -3641,9 +3723,24 @@ func (r UploadObjectResponse) GetJSON404() *NotFound {
 	return r.JSON404
 }
 
+// GetJSON408 returns the response for an HTTP 408 `application/json` response
+func (r UploadObjectResponse) GetJSON408() *UploadTimeout {
+	return r.JSON408
+}
+
 // GetJSON413 returns the response for an HTTP 413 `application/json` response
 func (r UploadObjectResponse) GetJSON413() *PayloadTooLarge {
 	return r.JSON413
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r UploadObjectResponse) GetJSON429() *RateLimited {
+	return r.JSON429
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r UploadObjectResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -4276,6 +4373,8 @@ type AbortUploadResponse struct {
 	JSON409 *Conflict
 	// JSON410 the response for an HTTP 410 `application/json` response
 	JSON410 *Gone
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
 }
@@ -4308,6 +4407,11 @@ func (r AbortUploadResponse) GetJSON409() *Conflict {
 // GetJSON410 returns the response for an HTTP 410 `application/json` response
 func (r AbortUploadResponse) GetJSON410() *Gone {
 	return r.JSON410
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r AbortUploadResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -4344,6 +4448,11 @@ func (r AbortUploadResponse) ContentType() string {
 	return ""
 }
 
+// GetUploadResponse429Headers the declared response headers of an HTTP 429 response for GetUpload
+type GetUploadResponse429Headers struct {
+	RetryAfter *int
+}
+
 type GetUploadResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -4361,8 +4470,14 @@ type GetUploadResponse struct {
 	JSON409 *Conflict
 	// JSON410 the response for an HTTP 410 `application/json` response
 	JSON410 *Gone
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *RateLimited
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *GetUploadResponse429Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -4400,6 +4515,16 @@ func (r GetUploadResponse) GetJSON410() *Gone {
 	return r.JSON410
 }
 
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r GetUploadResponse) GetJSON429() *RateLimited {
+	return r.JSON429
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetUploadResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
+}
+
 // GetJSONDefault returns the response for an HTTP default `application/json` response
 func (r GetUploadResponse) GetJSONDefault() *Error {
 	return r.JSONDefault
@@ -4434,6 +4559,11 @@ func (r GetUploadResponse) ContentType() string {
 	return ""
 }
 
+// CompleteUploadResponse429Headers the declared response headers of an HTTP 429 response for CompleteUpload
+type CompleteUploadResponse429Headers struct {
+	RetryAfter *int
+}
+
 type CompleteUploadResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -4457,8 +4587,14 @@ type CompleteUploadResponse struct {
 	JSON415 *UnsupportedMediaType
 	// JSON422 the response for an HTTP 422 `application/json` response
 	JSON422 *UnprocessableEntity
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *RateLimited
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *CompleteUploadResponse429Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -4509,6 +4645,16 @@ func (r CompleteUploadResponse) GetJSON415() *UnsupportedMediaType {
 // GetJSON422 returns the response for an HTTP 422 `application/json` response
 func (r CompleteUploadResponse) GetJSON422() *UnprocessableEntity {
 	return r.JSON422
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r CompleteUploadResponse) GetJSON429() *RateLimited {
+	return r.JSON429
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r CompleteUploadResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -4568,6 +4714,8 @@ type SignUploadPartsResponse struct {
 	JSON415 *UnsupportedMediaType
 	// JSON422 the response for an HTTP 422 `application/json` response
 	JSON422 *UnprocessableEntity
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
 }
@@ -4622,6 +4770,11 @@ func (r SignUploadPartsResponse) GetJSON422() *UnprocessableEntity {
 	return r.JSON422
 }
 
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r SignUploadPartsResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
+}
+
 // GetJSONDefault returns the response for an HTTP default `application/json` response
 func (r SignUploadPartsResponse) GetJSONDefault() *Error {
 	return r.JSONDefault
@@ -4661,6 +4814,11 @@ type PutUploadPartResponse200Headers struct {
 	ETag string
 }
 
+// PutUploadPartResponse429Headers the declared response headers of an HTTP 429 response for PutUploadPart
+type PutUploadPartResponse429Headers struct {
+	RetryAfter *int
+}
+
 type PutUploadPartResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -4672,14 +4830,22 @@ type PutUploadPartResponse struct {
 	JSON403 *Forbidden
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
+	// JSON408 the response for an HTTP 408 `application/json` response
+	JSON408 *UploadTimeout
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *Conflict
 	// JSON410 the response for an HTTP 410 `application/json` response
 	JSON410 *Gone
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *RateLimited
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
 	// Headers200 the parsed response headers for an HTTP 200 response
 	Headers200 *PutUploadPartResponse200Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *PutUploadPartResponse429Headers
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
@@ -4702,6 +4868,11 @@ func (r PutUploadPartResponse) GetJSON404() *NotFound {
 	return r.JSON404
 }
 
+// GetJSON408 returns the response for an HTTP 408 `application/json` response
+func (r PutUploadPartResponse) GetJSON408() *UploadTimeout {
+	return r.JSON408
+}
+
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
 func (r PutUploadPartResponse) GetJSON409() *Conflict {
 	return r.JSON409
@@ -4710,6 +4881,16 @@ func (r PutUploadPartResponse) GetJSON409() *Conflict {
 // GetJSON410 returns the response for an HTTP 410 `application/json` response
 func (r PutUploadPartResponse) GetJSON410() *Gone {
 	return r.JSON410
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r PutUploadPartResponse) GetJSON429() *RateLimited {
+	return r.JSON429
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r PutUploadPartResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -5085,6 +5266,11 @@ func (r CreateCommitResponse) ContentType() string {
 	return ""
 }
 
+// PutObjectResponse429Headers the declared response headers of an HTTP 429 response for PutObject
+type PutObjectResponse429Headers struct {
+	RetryAfter *int
+}
+
 type PutObjectResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -5100,10 +5286,18 @@ type PutObjectResponse struct {
 	JSON403 *Forbidden
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
+	// JSON408 the response for an HTTP 408 `application/json` response
+	JSON408 *UploadTimeout
 	// JSON413 the response for an HTTP 413 `application/json` response
 	JSON413 *PayloadTooLarge
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *RateLimited
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *PutObjectResponse429Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -5136,9 +5330,24 @@ func (r PutObjectResponse) GetJSON404() *NotFound {
 	return r.JSON404
 }
 
+// GetJSON408 returns the response for an HTTP 408 `application/json` response
+func (r PutObjectResponse) GetJSON408() *UploadTimeout {
+	return r.JSON408
+}
+
 // GetJSON413 returns the response for an HTTP 413 `application/json` response
 func (r PutObjectResponse) GetJSON413() *PayloadTooLarge {
 	return r.JSON413
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r PutObjectResponse) GetJSON429() *RateLimited {
+	return r.JSON429
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r PutObjectResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -5249,12 +5458,16 @@ type ListUploadsResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *UploadList
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
 	// JSON401 the response for an HTTP 401 `application/json` response
 	JSON401 *Unauthenticated
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *Forbidden
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
 }
@@ -5262,6 +5475,11 @@ type ListUploadsResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r ListUploadsResponse) GetJSON200() *UploadList {
 	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListUploadsResponse) GetJSON400() *BadRequest {
+	return r.JSON400
 }
 
 // GetJSON401 returns the response for an HTTP 401 `application/json` response
@@ -5277,6 +5495,11 @@ func (r ListUploadsResponse) GetJSON403() *Forbidden {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r ListUploadsResponse) GetJSON404() *NotFound {
 	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ListUploadsResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -5336,6 +5559,8 @@ type InitUploadResponse struct {
 	JSON415 *UnsupportedMediaType
 	// JSON422 the response for an HTTP 422 `application/json` response
 	JSON422 *UnprocessableEntity
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
 }
@@ -5390,6 +5615,11 @@ func (r InitUploadResponse) GetJSON422() *UnprocessableEntity {
 	return r.JSON422
 }
 
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r InitUploadResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
+}
+
 // GetJSONDefault returns the response for an HTTP default `application/json` response
 func (r InitUploadResponse) GetJSONDefault() *Error {
 	return r.JSONDefault
@@ -5437,10 +5667,8 @@ type GetWorkspaceUsageResponse struct {
 	JSON403 *Forbidden
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
-	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *Conflict
-	// JSON410 the response for an HTTP 410 `application/json` response
-	JSON410 *Gone
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
 }
@@ -5470,14 +5698,9 @@ func (r GetWorkspaceUsageResponse) GetJSON404() *NotFound {
 	return r.JSON404
 }
 
-// GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r GetWorkspaceUsageResponse) GetJSON409() *Conflict {
-	return r.JSON409
-}
-
-// GetJSON410 returns the response for an HTTP 410 `application/json` response
-func (r GetWorkspaceUsageResponse) GetJSON410() *Gone {
-	return r.JSON410
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetWorkspaceUsageResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -5634,7 +5857,8 @@ func (r GetReadyzResponse) ContentType() string {
 // `400 invalid_request` with `details.reason` = `checksum_mismatch`.
 //
 // Errors: `invalid_request` (400), `unauthenticated` (401), `forbidden`
-// (403), `not_found` (404), `file_too_large` / `quota_exceeded` (413).
+// (403), `not_found` (404), `file_too_large` / `quota_exceeded` (413),
+// `rate_limited` (429), `db_unavailable` / `storage_unavailable` (503).
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -5870,8 +6094,8 @@ func (c *ClientWithResponses) ListSnapshotTreeWithResponse(ctx context.Context, 
 // AbortUploadWithResponse Abort the upload and release its reservation
 //
 // Aborting twice is safe. Completing an upload and aborting it are mutually exclusive.
-// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+// Errors: invalid_request, conflict, upload_expired, unauthenticated, capability_denied,
+// not_found, db_unavailable, storage_unavailable.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -5886,9 +6110,11 @@ func (c *ClientWithResponses) AbortUploadWithResponse(ctx context.Context, uploa
 
 // GetUploadWithResponse Read upload progress
 //
-// Returns received part ETags and missing numbers. An expired session returns 410.
-// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+// Return uploaded ETags and missing numbers. On a versioned store this
+// can verify up to four more contiguous parts per poll. If a frozen
+// version is lost, poll again and send only the missing parts.
+// Errors: invalid_request, conflict, upload_expired, rate_limited, unauthenticated,
+// capability_denied, not_found, db_unavailable, storage_unavailable.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -5903,9 +6129,13 @@ func (c *ClientWithResponses) GetUploadWithResponse(ctx context.Context, uploadI
 
 // CompleteUploadWithBodyWithResponse Verify all parts and stage the file
 //
-// Supply every ETag in part-number order. Repeating the same completed manifest returns its receipt without moving any branch.
-// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+// Supply every ETag in part-number order. A matching retry returns
+// the original receipt. A different manifest for a completed session
+// returns 409. If the whole-file digest fails, correct parts and retry.
+// Completion settles the reservation without moving a branch.
+// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+// quota_exceeded, request_too_large, rate_limited, unauthenticated, capability_denied,
+// not_found, db_unavailable, storage_unavailable.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -5920,9 +6150,13 @@ func (c *ClientWithResponses) CompleteUploadWithBodyWithResponse(ctx context.Con
 
 // CompleteUploadWithResponse Verify all parts and stage the file
 //
-// Supply every ETag in part-number order. Repeating the same completed manifest returns its receipt without moving any branch.
-// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+// Supply every ETag in part-number order. A matching retry returns
+// the original receipt. A different manifest for a completed session
+// returns 409. If the whole-file digest fails, correct parts and retry.
+// Completion settles the reservation without moving a branch.
+// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+// quota_exceeded, request_too_large, rate_limited, unauthenticated, capability_denied,
+// not_found, db_unavailable, storage_unavailable.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -5937,9 +6171,11 @@ func (c *ClientWithResponses) CompleteUploadWithResponse(ctx context.Context, up
 
 // SignUploadPartsWithBodyWithResponse Issue URLs for requested part numbers
 //
-// Request a fresh batch when signatures expire. Use a fresh idempotency key to renew a signed URL.
-// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+// Request 1 to 100 distinct part numbers. A retry signs fresh URLs
+// for an active session. Presigned PUTs expire within 15 minutes.
+// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+// request_too_large, unauthenticated, capability_denied, not_found, db_unavailable,
+// storage_unavailable.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -5954,9 +6190,11 @@ func (c *ClientWithResponses) SignUploadPartsWithBodyWithResponse(ctx context.Co
 
 // SignUploadPartsWithResponse Issue URLs for requested part numbers
 //
-// Request a fresh batch when signatures expire. Use a fresh idempotency key to renew a signed URL.
-// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+// Request 1 to 100 distinct part numbers. A retry signs fresh URLs
+// for an active session. Presigned PUTs expire within 15 minutes.
+// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+// request_too_large, unauthenticated, capability_denied, not_found, db_unavailable,
+// storage_unavailable.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -5969,11 +6207,11 @@ func (c *ClientWithResponses) SignUploadPartsWithResponse(ctx context.Context, u
 	return ParseSignUploadPartsResponse(rsp)
 }
 
-// PutUploadPartWithBodyWithResponse Send a part to the standalone module relay
+// PutUploadPartWithBodyWithResponse Send one part through the upload relay
 //
 // Use the issued PUT URL, with the expected number of bytes. POSIX part ETags identify their contents.
-// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+// Errors: invalid_request, conflict, upload_expired, rate_limited, unauthenticated,
+// capability_denied, not_found, db_unavailable, storage_unavailable.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -6190,7 +6428,8 @@ func (c *ClientWithResponses) CreateCommitWithResponse(ctx context.Context, work
 // path that a proxy can give larger upload limits.
 //
 // Errors: `invalid_request` (400), `unauthenticated` (401), `forbidden`
-// (403), `not_found` (404), `file_too_large` / `quota_exceeded` (413).
+// (403), `not_found` (404), `file_too_large` / `quota_exceeded` (413),
+// `rate_limited` (429), `db_unavailable` / `storage_unavailable` (503).
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -6224,7 +6463,8 @@ func (c *ClientWithResponses) GetTimelineWithResponse(ctx context.Context, works
 
 // ListUploadsWithResponse List active sessions owned by this actor in the workspace
 //
-// Errors: invalid_request, unauthenticated, capability_denied, not_found, db_unavailable.
+// Errors: invalid_request, unauthenticated, capability_denied, not_found, db_unavailable,
+// storage_unavailable.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -6239,9 +6479,12 @@ func (c *ClientWithResponses) ListUploadsWithResponse(ctx context.Context, works
 
 // InitUploadWithBodyWithResponse Start a resumable upload
 //
-// Reserve the announced bytes and issue an initial batch of PUT URLs.
-// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+// Reserve the announced bytes and issue up to 16 initial PUT URLs.
+// A zero-byte file has no parts. Complete it with an empty array.
+// A successful retry returns the same session and may refresh URLs.
+// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse, invalid_path,
+// file_too_large, quota_exceeded, request_too_large, unauthenticated, capability_denied,
+// not_found, db_unavailable, storage_unavailable.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -6256,9 +6499,12 @@ func (c *ClientWithResponses) InitUploadWithBodyWithResponse(ctx context.Context
 
 // InitUploadWithResponse Start a resumable upload
 //
-// Reserve the announced bytes and issue an initial batch of PUT URLs.
-// Errors: invalid_request, unauthenticated, forbidden, capability_denied, not_found, conflict,
-// upload_expired, idempotency_key_reuse, invalid_path, file_too_large, request_too_large.
+// Reserve the announced bytes and issue up to 16 initial PUT URLs.
+// A zero-byte file has no parts. Complete it with an empty array.
+// A successful retry returns the same session and may refresh URLs.
+// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse, invalid_path,
+// file_too_large, quota_exceeded, request_too_large, unauthenticated, capability_denied,
+// not_found, db_unavailable, storage_unavailable.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -6273,8 +6519,8 @@ func (c *ClientWithResponses) InitUploadWithResponse(ctx context.Context, worksp
 
 // GetWorkspaceUsageWithResponse Read storage usage and the current workspace limit
 //
-// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// Errors: invalid_request, unauthenticated, capability_denied, not_found, db_unavailable,
+// storage_unavailable.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -6378,12 +6624,33 @@ func ParseUploadObjectResponse(rsp *http.Response) (*UploadObjectResponse, error
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 408:
+		var dest UploadTimeout
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON408 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
 		var dest PayloadTooLarge
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -6392,6 +6659,19 @@ func ParseUploadObjectResponse(rsp *http.Response) (*UploadObjectResponse, error
 		}
 		response.JSONDefault = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers UploadObjectResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil
@@ -6992,6 +7272,13 @@ func ParseAbortUploadResponse(rsp *http.Response) (*AbortUploadResponse, error) 
 		}
 		response.JSON410 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -7067,6 +7354,20 @@ func ParseGetUploadResponse(rsp *http.Response) (*GetUploadResponse, error) {
 		}
 		response.JSON410 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -7074,6 +7375,19 @@ func ParseGetUploadResponse(rsp *http.Response) (*GetUploadResponse, error) {
 		}
 		response.JSONDefault = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers GetUploadResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil
@@ -7163,6 +7477,20 @@ func ParseCompleteUploadResponse(rsp *http.Response) (*CompleteUploadResponse, e
 		}
 		response.JSON422 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -7170,6 +7498,19 @@ func ParseCompleteUploadResponse(rsp *http.Response) (*CompleteUploadResponse, e
 		}
 		response.JSONDefault = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers CompleteUploadResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil
@@ -7259,6 +7600,13 @@ func ParseSignUploadPartsResponse(rsp *http.Response) (*SignUploadPartsResponse,
 		}
 		response.JSON422 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -7316,6 +7664,13 @@ func ParsePutUploadPartResponse(rsp *http.Response) (*PutUploadPartResponse, err
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 408:
+		var dest UploadTimeout
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON408 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
 		var dest Conflict
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -7329,6 +7684,20 @@ func ParsePutUploadPartResponse(rsp *http.Response) (*PutUploadPartResponse, err
 			return nil, err
 		}
 		response.JSON410 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -7350,6 +7719,16 @@ func ParsePutUploadPartResponse(rsp *http.Response) (*PutUploadPartResponse, err
 			headers.ETag = value
 		}
 		response.Headers200 = &headers
+	case rsp.StatusCode == 429:
+		var headers PutUploadPartResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil
@@ -7690,12 +8069,33 @@ func ParsePutObjectResponse(rsp *http.Response) (*PutObjectResponse, error) {
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 408:
+		var dest UploadTimeout
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON408 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
 		var dest PayloadTooLarge
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -7704,6 +8104,19 @@ func ParsePutObjectResponse(rsp *http.Response) (*PutObjectResponse, error) {
 		}
 		response.JSONDefault = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers PutObjectResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil
@@ -7784,6 +8197,13 @@ func ParseListUploadsResponse(rsp *http.Response) (*ListUploadsResponse, error) 
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthenticated
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -7804,6 +8224,13 @@ func ParseListUploadsResponse(rsp *http.Response) (*ListUploadsResponse, error) 
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -7901,6 +8328,13 @@ func ParseInitUploadResponse(rsp *http.Response) (*InitUploadResponse, error) {
 		}
 		response.JSON422 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -7962,19 +8396,12 @@ func ParseGetWorkspaceUsageResponse(rsp *http.Response) (*GetWorkspaceUsageRespo
 		}
 		response.JSON404 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest Conflict
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 410:
-		var dest Gone
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON410 = &dest
+		response.JSON503 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
