@@ -111,9 +111,10 @@ func (s *Service) copyPart(ctx context.Context, ws ports.Workspace, u ports.Uplo
 	return nil
 }
 
-// Reopen only when the accepted manifest is still frozen and its private
-// bytes are still damaged. Transient IO failures leave the manifest intact.
-func (s *Service) reopenRelay(ctx context.Context, ws ports.Workspace, u ports.Upload, part ports.Part) (ports.Upload, error) {
+// Reopen only the rejected manifest. A whole-file checksum mismatch allows
+// the client to replace parts. For a lost relay part, confirm the loss and
+// remove only the damaged bytes. Transient errors leave the manifest frozen.
+func (s *Service) reopenUpload(ctx context.Context, ws ports.Workspace, u ports.Upload, part *ports.Part) (ports.Upload, error) {
 	manifest := u.Manifest
 	err := s.d.Store.WithTx(ctx, func(ctx context.Context, tx ports.Tx) error {
 		var err error
@@ -121,12 +122,14 @@ func (s *Service) reopenRelay(ctx context.Context, ws ports.Workspace, u ports.U
 		if err != nil || u.Status != ports.UploadCompleting || u.Manifest != manifest {
 			return err
 		}
-		var lost *lostPart
-		if err := s.copyPart(ctx, ws, u, part, io.Discard); !errors.As(err, &lost) {
-			return err
-		}
-		if err := s.backend(ws).Objects.Delete(ctx, sessionPartKey(ws, u.ID, part.ETag)); err != nil {
-			return err
+		if part != nil {
+			var lost *lostPart
+			if err := s.copyPart(ctx, ws, u, *part, io.Discard); !errors.As(err, &lost) {
+				return err
+			}
+			if err := s.backend(ws).Objects.Delete(ctx, sessionPartKey(ws, u.ID, part.ETag)); err != nil {
+				return err
+			}
 		}
 		u.Status, u.Manifest = ports.Uploading, ""
 		u.Verified, u.HashState = 0, ""
@@ -169,6 +172,9 @@ func (s *Service) CompleteUpload(ctx context.Context, p ports.Principal, id stri
 		}
 		h, es, err := s.materialize(ctx, ws, frozen, stored)
 		if errors.Is(err, ports.ErrHashMismatch) {
+			if _, err := s.reopenUpload(ctx, ws, frozen, nil); err != nil {
+				return zero, mapErr(err, "upload")
+			}
 			return zero, invalidReason(ReasonChecksumMismatch, "the completed bytes differ from the declared SHA-256")
 		}
 		if err == nil {
@@ -210,7 +216,7 @@ func (s *Service) CompleteUpload(ctx context.Context, p ports.Principal, id stri
 			}
 			var lost *lostPart
 			if errors.As(err, &lost) {
-				v, recoverErr := s.reopenRelay(ctx, ws, frozen, lost.part)
+				v, recoverErr := s.reopenUpload(ctx, ws, frozen, &lost.part)
 				if recoverErr != nil {
 					return zero, mapErr(recoverErr, "upload part")
 				}

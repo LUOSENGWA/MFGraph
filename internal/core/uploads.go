@@ -295,6 +295,12 @@ func (s *Service) UploadURLs(ctx context.Context, p ports.Principal, id string, 
 	if err := s.activeUpload(u); err != nil {
 		return nil, err
 	}
+	// Reject invalid numbers and signing failures before recording success.
+	// Only the request identity is cached, never the expiring credentials.
+	links, err := s.makePartURLs(ctx, ws, u, numbers)
+	if err != nil {
+		return nil, err
+	}
 	_, err = idempotent(ctx, s, p, "POST /uploads/{upload_id}/parts", key, struct {
 		ID      string
 		Numbers []int
@@ -307,7 +313,7 @@ func (s *Service) UploadURLs(ctx context.Context, p ports.Principal, id string, 
 	if err != nil {
 		return nil, err
 	}
-	return s.makePartURLs(ctx, ws, u, numbers)
+	return links, nil
 }
 
 // For a live relay session the ledger identifies the accepted ETags and an
@@ -362,7 +368,7 @@ func (s *Service) UploadStatus(ctx context.Context, p ports.Principal, id string
 		}
 	}
 	if err == nil && lost != nil && u.Status == ports.UploadCompleting {
-		u, err = s.reopenRelay(ctx, ws, u, *lost)
+		u, err = s.reopenUpload(ctx, ws, u, lost)
 		if err == nil && u.Terminal() {
 			parts, err = s.d.Store.UploadParts(ctx, nil, u.ID)
 		}

@@ -183,6 +183,51 @@ func TestResumeRepairsLostRelayParts(t *testing.T) {
 	}
 }
 
+func TestRetryAfterWholeChecksumMismatch(t *testing.T) {
+	e := newEnv(t, core.Config{})
+	ws := e.workspace(alice).Workspace.ID
+	want := contenthash.SumBytes([]byte("abc"))
+	u, err := e.svc.InitUpload(ctx, alice, core.InitUploadRequest{WorkspaceID: ws, Path: "a", Size: 3, Checksum: want.Hex()}, "")
+	e.must(err)
+	part, err := e.svc.PutPart(ctx, alice, u.ID, 1, strings.NewReader("bad"), 3)
+	e.must(err)
+	_, err = e.svc.CompleteUpload(ctx, alice, u.ID, []ports.Part{part}, "finish")
+	wantCode(t, "checksum", err, core.CodeInvalidRequest)
+	status, err := e.svc.UploadStatus(ctx, alice, u.ID)
+	e.must(err)
+	if status.Session.Status != ports.Uploading || len(status.Uploaded) != 1 {
+		t.Fatalf("bad digest must leave the session repairable: %s", status.Session.Status)
+	}
+	balance, err := e.svc.WorkspaceUsage(ctx, alice, ws)
+	e.must(err)
+	if balance != (ports.Usage{Reserved: 3}) {
+		t.Fatal(balance)
+	}
+	part, err = e.svc.PutPart(ctx, alice, u.ID, 1, strings.NewReader("abc"), 3)
+	e.must(err)
+	receipt, err := e.svc.CompleteUpload(ctx, alice, u.ID, []ports.Part{part}, "finish")
+	e.must(err)
+	balance, err = e.svc.WorkspaceUsage(ctx, alice, ws)
+	e.must(err)
+	if receipt.Hash != want.String() || balance != (ports.Usage{Used: 3}) {
+		t.Fatalf("repaired receipt=%+v balance=%+v", receipt, balance)
+	}
+}
+
+func TestInvalidRenewalDoesNotConsumeKey(t *testing.T) {
+	e := newEnv(t, core.Config{})
+	ws := e.workspace(alice).Workspace.ID
+	u, err := e.svc.InitUpload(ctx, alice, core.InitUploadRequest{WorkspaceID: ws, Path: "a", Size: 3}, "")
+	e.must(err)
+	_, err = e.svc.UploadURLs(ctx, alice, u.ID, []int{1, 1}, "renew")
+	wantCode(t, "duplicate part", err, core.CodeInvalidRequest)
+	links, err := e.svc.UploadURLs(ctx, alice, u.ID, []int{1}, "renew")
+	e.must(err)
+	if len(links) != 1 || links[0].Number != 1 {
+		t.Fatal("corrected renewal did not return the requested part")
+	}
+}
+
 func TestReservationsAndQuotaChange(t *testing.T) {
 	e := newEnv(t, core.Config{})
 	p := alice
