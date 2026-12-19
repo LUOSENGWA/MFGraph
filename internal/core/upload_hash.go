@@ -221,15 +221,14 @@ func (s *Service) materialize(ctx context.Context, ws ports.Workspace, u ports.U
 		if err != nil {
 			return h, nil, err
 		}
+	} else if u.Chunking == ports.LayoutFixed {
+		return writeFixedRelay(ctx, store, ws, u, parts, expected)
 	} else {
 		// Stream relay bytes once while assembling, verifying each ETag and
 		// the whole-file digest. Never re-read the finished object.
 		r, w := io.Pipe()
 		go func() { w.CloseWithError(s.copyParts(ctx, ws, u, parts, w)) }()
 		defer r.Close()
-		if u.Chunking == ports.LayoutFixed {
-			return layout.WriteFixed(ctx, store, ws.StoragePrefix, r, u.PartSize, u.Size, expected)
-		}
 		info, _, err = store.PutStream(ctx, sessionDir(ws, u.ID), r, u.Size, expected, func(h contenthash.Hash) string { return storagekey.Join(ws.StoragePrefix, storagekey.ObjectKey(h)) })
 		if err != nil {
 			return h, nil, err
@@ -240,4 +239,47 @@ func (s *Service) materialize(ctx context.Context, ws ports.Workspace, u ports.U
 		return h, nil, ports.ErrSizeMismatch
 	}
 	return h, []ports.Extent{{Key: storagekey.ObjectKey(h), Length: u.Size, Version: info.VersionID}}, nil
+}
+
+// Relay parts already have the fixed layout's boundaries. PutStream reads
+// even on a dedup hit and verifies the part against its server-generated
+// SHA-256 while the tee computes the ordered whole-file digest.
+func writeFixedRelay(ctx context.Context, store ports.BlobStore, ws ports.Workspace, u ports.Upload, parts []ports.Part, expected contenthash.Hash) (contenthash.Hash, []ports.Extent, error) {
+	var zero contenthash.Hash
+	if len(parts) != u.Total || u.PartSize < layout.MinChunk || u.PartSize > layout.MaxChunk {
+		return zero, nil, ports.ErrInvalidLayout
+	}
+	file := contenthash.NewHasher()
+	es := make([]ports.Extent, len(parts))
+	for i, p := range parts {
+		if p.Number != i+1 || p.Size <= 0 || p.Size > u.PartSize || p.Size != expectedPartSize(u, p.Number) {
+			return zero, nil, ports.ErrInvalidLayout
+		}
+		ch, err := contenthash.ParseHex(contenthash.AlgoSHA256, p.ETag)
+		if err != nil {
+			return zero, nil, err
+		}
+		src, err := store.Get(ctx, sessionPartKey(ws, u.ID, p.ETag), 0, -1)
+		if errors.Is(err, ports.ErrNotFound) {
+			return zero, nil, &lostPart{p}
+		}
+		if err != nil {
+			return zero, nil, err
+		}
+		info, _, err := store.PutStream(ctx, sessionDir(ws, u.ID), io.TeeReader(src, file), p.Size, ch,
+			func(sum contenthash.Hash) string { return storagekey.Join(ws.StoragePrefix, layout.ChunkKey(sum)) })
+		err = errors.Join(err, src.Close())
+		if errors.Is(err, ports.ErrHashMismatch) || errors.Is(err, ports.ErrTooLarge) || errors.Is(err, ports.ErrSizeMismatch) || (err == nil && info.Size != p.Size) {
+			return zero, nil, &lostPart{p}
+		}
+		if err != nil {
+			return zero, nil, err
+		}
+		es[i] = ports.Extent{Key: layout.ChunkKey(ch), Length: p.Size, ChunkHash: ch, Version: info.VersionID}
+	}
+	h := file.Sum()
+	if !expected.IsZero() && expected != h {
+		return zero, nil, ports.ErrHashMismatch
+	}
+	return h, es, nil
 }

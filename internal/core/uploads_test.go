@@ -261,7 +261,8 @@ func TestReservationsAndQuotaChange(t *testing.T) {
 
 func TestResumableFixed(t *testing.T) {
 	e := newEnv(t, core.Config{})
-	ws := e.workspace(alice).Workspace.ID
+	w := e.workspace(alice).Workspace
+	ws := w.ID
 	const size = 64<<20 + 3
 	const n = 8 << 20
 	req := core.InitUploadRequest{WorkspaceID: ws, Path: "media.bin", Size: size, PartSize: n, Chunking: "fixed"}
@@ -279,6 +280,17 @@ func TestResumableFixed(t *testing.T) {
 		parts[i], err = e.svc.PutPart(ctx, alice, ticket.ID, i+1, strings.NewReader(b), int64(len(b)))
 		e.must(err)
 	}
+	last := len(parts) - 1
+	e.objs.Corrupt(storagekey.Join(w.StoragePrefix, "uploads/"+ticket.ID+"/"+parts[last].ETag), []byte("bad"))
+	_, err = e.svc.CompleteUpload(ctx, alice, ticket.ID, parts, "")
+	wantCode(t, "damaged fixed part", err, core.CodeConflict)
+	status, err := e.svc.UploadStatus(ctx, alice, ticket.ID)
+	e.must(err)
+	if !slices.Equal(status.Missing, []int{last + 1}) || len(status.Uploaded) != last {
+		t.Fatalf("expected only the damaged tail to need a retry: %+v", status)
+	}
+	parts[last], err = e.svc.PutPart(ctx, alice, ticket.ID, last+1, strings.NewReader("xyz"), 3)
+	e.must(err)
 	r, err := e.svc.CompleteUpload(ctx, alice, ticket.ID, parts, "")
 	e.must(err)
 	if r.Hash != h.Sum().String() {
