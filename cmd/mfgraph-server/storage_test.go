@@ -104,3 +104,32 @@ func TestS3ReadinessProbesAtStartup(t *testing.T) {
 		t.Fatalf("failed startup probe must retry: puts=%d err=%v", puts.Load(), err)
 	}
 }
+func TestS3ReadinessInitiatorCancelDoesNotAbortProbe(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls atomic.Int32
+		release := make(chan struct{})
+		check := cachedS3Probe(func(context.Context) error {
+			calls.Add(1)
+			<-release
+			return nil
+		})
+		initCtx, cancelInit := context.WithCancel(t.Context())
+		initDone := make(chan error, 1)
+		go func() { initDone <- check(initCtx) }()
+		synctest.Wait()
+		waiterDone := make(chan error, 1)
+		go func() { waiterDone <- check(t.Context()) }()
+		synctest.Wait()
+		cancelInit()
+		if err := <-initDone; !errors.Is(err, context.Canceled) {
+			t.Fatalf("initiator cancellation: %v", err)
+		}
+		close(release)
+		if err := <-waiterDone; err != nil {
+			t.Fatalf("waiter inherited initiator cancellation: %v", err)
+		}
+		if calls.Load() != 1 {
+			t.Fatalf("probes=%d, want one shared probe", calls.Load())
+		}
+	})
+}

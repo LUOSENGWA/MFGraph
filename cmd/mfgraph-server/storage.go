@@ -21,7 +21,10 @@ type checkedStore interface {
 	Check(context.Context) error
 }
 
-const s3ReadinessTTL = 5 * time.Second
+const (
+	s3ReadinessTTL          = 5 * time.Second
+	s3ReadinessProbeTimeout = 10 * time.Second
+)
 
 // Cache only the readiness endpoint's S3 probe. Explicit capability checks
 // and local filesystem checks must still observe the current backend.
@@ -82,15 +85,27 @@ func cachedS3Probe(probe func(context.Context) error) func(context.Context) erro
 		active = f
 		mu.Unlock()
 
-		f.err = probe(ctx)
-		mu.Lock()
-		if f.err == nil {
-			validUntil = time.Now().Add(s3ReadinessTTL)
+		// The probe is shared by every waiter, so it must outlive the caller
+		// that happened to start it. A cancelled initiator returned earlier
+		// must not turn a healthy probe into a failure for its peers.
+		probeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s3ReadinessProbeTimeout)
+		go func() {
+			defer cancel()
+			f.err = probe(probeCtx)
+			mu.Lock()
+			if f.err == nil {
+				validUntil = time.Now().Add(s3ReadinessTTL)
+			}
+			active = nil
+			close(f.done)
+			mu.Unlock()
+		}()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-f.done:
+			return f.err
 		}
-		active = nil
-		close(f.done)
-		mu.Unlock()
-		return f.err
 	}
 }
 
