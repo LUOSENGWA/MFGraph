@@ -8,9 +8,9 @@ import (
 	"strings"
 
 	"github.com/LUOSENGWA/MFGraph/internal/contenthash"
+	"github.com/LUOSENGWA/MFGraph/internal/layout"
 	"github.com/LUOSENGWA/MFGraph/internal/pathx"
 	"github.com/LUOSENGWA/MFGraph/internal/ports"
-	"github.com/LUOSENGWA/MFGraph/internal/storagekey"
 	"github.com/LUOSENGWA/MFGraph/internal/tree"
 )
 
@@ -156,25 +156,16 @@ func (f *File) ETag() string { return `"` + f.Entry.Hash.String() + `"` }
 // (a truncated or damaged object, which is also logged), gives
 // blob_missing (missing_in_storage).
 func (f *File) Open(ctx context.Context, offset, length int64) (io.ReadCloser, error) {
-	key := storagekey.Join(f.ws.StoragePrefix, storagekey.ObjectKey(f.Entry.Hash))
-	missing := func() error {
-		return blobMissing(ReasonMissingInStorage, "the content of the file is missing from storage or damaged",
-			[]string{f.Entry.Hash.String()})
+	b, err := f.s.d.Store.GetBlob(ctx, nil, f.ws.ID, f.Entry.Hash)
+	var rc io.ReadCloser
+	if err == nil && b.Size != f.Entry.Size {
+		err = ports.ErrInvalidLayout
 	}
-	info, err := f.s.d.Objects.Stat(ctx, key)
-	switch {
-	case errors.Is(err, ports.ErrNotFound):
-		return nil, missing()
-	case err != nil:
-		return nil, mapErr(err, "object")
-	case info.Size != f.Entry.Size:
-		f.s.d.Logger.Warn("a stored object does not have the size of its file", "workspace_id", f.ws.ID,
-			"hash", f.Entry.Hash.String(), "size", info.Size, "expected_size", f.Entry.Size)
-		return nil, missing()
+	if err == nil {
+		rc, err = f.s.source(f.ws).Open(ctx, b, offset, length)
 	}
-	rc, err := f.s.d.Objects.Get(ctx, key, offset, length)
-	if errors.Is(err, ports.ErrNotFound) {
-		return nil, missing()
+	if layout.Missing(err) {
+		return nil, blobMissing(ReasonMissingInStorage, "the content of the file is missing from storage or damaged", []string{f.Entry.Hash.String()})
 	}
 	return rc, mapErr(err, "object")
 }

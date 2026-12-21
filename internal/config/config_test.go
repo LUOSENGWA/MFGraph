@@ -187,3 +187,21 @@ func TestUploadLimitRange(t *testing.T) {
 		}
 	}
 }
+
+func TestSmallFileConfiguration(t *testing.T) {
+	for _, m := range []map[string]string{
+		{config.EnvSmallFileBytes: "0"}, {config.EnvSmallFileBytes: "16777217"}, {config.EnvPackBytes: "67108863"}, {config.EnvPackBytes: "268435457"},
+	} {
+		if _, err := config.Load(env(m)); err == nil {
+			t.Fatal("accepted", m)
+		}
+	}
+	cfg, err := config.Load(env(nil))
+	if err != nil || cfg.PackBytes != 64<<20 || cfg.SmallFileBytes != 1<<20 {
+		t.Fatal("packing defaults", err)
+	}
+	cfg, err = config.Load(env(map[string]string{config.EnvSmallFileBytes: "512", config.EnvPackBytes: "268435456"}))
+	if err != nil || cfg.SmallFileBytes != 512 || cfg.PackBytes != 256<<20 {
+		t.Fatal("packing overrides", err)
+	}
+}

@@ -32,6 +32,8 @@ const (
 	EnvDataDir             = "MFGRAPH_DATA_DIR"
 	EnvTenantID            = "MFGRAPH_TENANT_ID"
 	EnvMaxUploadBytes      = "MFGRAPH_MAX_UPLOAD_BYTES"
+	EnvPackBytes           = "MFGRAPH_PACK_BYTES"
+	EnvSmallFileBytes      = "MFGRAPH_SMALL_FILE_BYTES"
 	EnvMaxJSONBodyBytes    = "MFGRAPH_MAX_JSON_BODY_BYTES"
 	EnvMaxCommitChanges    = "MFGRAPH_MAX_COMMIT_CHANGES"
 	EnvAuthTokens          = "MFGRAPH_AUTH_TOKENS"
@@ -52,7 +54,7 @@ const (
 // exactly these.
 var Variables = []string{
 	EnvMode, EnvHTTPAddr, EnvAPIPrefix, EnvRoutePrefix, EnvDBDSN, EnvDSN, EnvOpsDSN, EnvMigrateOnStart,
-	EnvKernelMigrations, EnvStorageRoot, EnvDataDir, EnvTenantID, EnvMaxUploadBytes, EnvMaxJSONBodyBytes,
+	EnvKernelMigrations, EnvStorageRoot, EnvDataDir, EnvTenantID, EnvMaxUploadBytes, EnvMaxJSONBodyBytes, EnvPackBytes, EnvSmallFileBytes,
 	EnvMaxCommitChanges, EnvAuthTokens, EnvLogLevel, EnvLogFormat, EnvLogPseudonymKey, EnvShutdownTimeout,
 	EnvIdempotencyLease, EnvTrustedHeaderPrefix, EnvInternalTokenHeader, EnvOutboxTable, EnvModuleID, EnvModuleSocket,
 	EnvModuleInternalToken,
@@ -168,7 +170,8 @@ type Config struct {
 	// requires a fixed tenant ULID other than that one.
 	TenantID string
 	// MaxUploadBytes bounds one upload (default 1 GiB; 1 byte to 5 TiB).
-	MaxUploadBytes int64
+	MaxUploadBytes            int64
+	SmallFileBytes, PackBytes int64
 	// MaxJSONBodyBytes bounds the body of every request but an upload
 	// (default 16 MiB; 1 KiB to 1 GiB). It also bounds the size of a
 	// commit request.
@@ -438,6 +441,12 @@ func Load(getenv func(string) string) (Config, error) {
 		c.TenantID = v
 	} else if !module {
 		c.TenantID = DefaultTenantID
+	}
+	if c.SmallFileBytes, err = parsePositive(getenv, EnvSmallFileBytes, 1<<20); err != nil || c.SmallFileBytes > 16<<20 {
+		return Config{}, fmt.Errorf("config: %s must be 1 byte to 16 MiB", EnvSmallFileBytes)
+	}
+	if c.PackBytes, err = parsePositive(getenv, EnvPackBytes, 64<<20); err != nil || c.PackBytes < 64<<20 || c.PackBytes > 256<<20 {
+		return Config{}, fmt.Errorf("config: %s must be 64 to 256 MiB", EnvPackBytes)
 	}
 	if c.MaxUploadBytes, err = parsePositive(getenv, EnvMaxUploadBytes, DefaultMaxUpload); err != nil || c.MaxUploadBytes > MaxUploadLimit {
 		return Config{}, fmt.Errorf("config: %s must be an integer between 1 and %d (5 TiB)", EnvMaxUploadBytes, int64(MaxUploadLimit))

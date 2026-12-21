@@ -2,6 +2,15 @@
 
 [English](../storage.md) | **简体中文**
 
+## 0.1.1 内容布局
+
+快照以整文件原始字节的 SHA-256 标识内容。整文件上传登记一个分段。
+旧版本没有布局的记录仍按原对象键读取。新布局缺失时返回 `410 blob_missing`。
+
+提交时将新增、非空、大小不超过 `MFGRAPH_SMALL_FILE_BYTES` 的暂存整文件按哈希排序，写入工作区的无压缩 pack。阈值默认 1 MiB，可设为 1 字节至 16 MiB。`MFGRAPH_PACK_BYTES` 默认 64 MiB，可设为 64–256 MiB，最后一包可不满。分支更新冲突时回滚全部 pack 元数据。
+
+固定分片各自存成独立对象，每片 4–16 MiB，末片可更短。Range 相对逻辑文件计算。读取时只校验包中目标文件对应的字节，固定分片每次校验一片，禁止暴露共享对象的完整下载地址。
+
 ## BlobStore 接口
 
 ```text
@@ -49,7 +58,8 @@ Capabilities
 <storage_prefix>/                   # 默认：tenants/<tenant_id>/projects/<project_id>/workspaces/<workspace_id>
   objects/<hh>/<sha256>             # 整文件内容（已冻结）
   tree/<hh>/<sha256>.json.zst       # 树节点：规范字节的 zstd 压缩（已冻结）
-  packs/<pack_id>.pack              # 后续切片
+  chunks/<sha256>                   # 单个固定分片的 SHA-256
+  packs/<sha256>.pack               # 未压缩 pack 的 SHA-256
   uploads/<upload_id>/              # 后续切片
   derived/<source_hash>/<kind>/
   trash/<yyyy>/<mm>/
@@ -59,11 +69,18 @@ Capabilities
 
 ## 提交协议
 
-1. 写内容对象（不可变；整文件 `sha256`）；
-2. 写 pack 文件（可选）；
-3. 写树节点（按 hash 寻址；根节点**就是** manifest）；
-4. DB 事务：snapshot（`root_tree_hash`）+ parents + branch CAS + outbox —— 不批量写 `snapshot_entries`；
-5. 孤儿对象由 GC 回收（见下方 GC）。
+1. 暂存不可变内容对象，记录整文件的 SHA-256。
+2. 检查引用的对象，写入有变化的树节点。根节点就是 manifest。
+3. 将符合条件的暂存文件写入不可变的 pack。
+4. 在同一个数据库事务中用 CAS 推进分支，写入快照及父快照关系，切换暂存文件的 extent，为本次发布的切片登记索引，将 blob 标记为 live，并追加 outbox 事件。
+
+如果其他提交已经将某个 blob 标记为 live，`SetExtents` 会返回 `false`，该文件沿用已有布局。
+本次只为新发布的切片登记索引，保留原始字节偏移。pack 的内容、大小和哈希均不变。
+不同的文件组合如果产生完全相同的字节，可以共用同一个 pack ID，并各自保留切片索引。
+
+如果某个 pack 没有新发布的切片，事务就跳过该包的 `packs` 和 `chunks` 写入。
+事务失败时也不会留下新增元数据。这两种情况下，其他快照仍可能使用该对象，因此提交方不会立即删除它。
+只有整个 pack 都没有引用且已过宽限期时，GC 才能回收它。
 
 DB 与对象存储之间没有分布式事务。一次提交是**文件/版本关联点**；workflow 引用是观察值，不是事务参与者。
 

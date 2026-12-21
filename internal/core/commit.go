@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/LUOSENGWA/MFGraph/internal/contenthash"
+	"github.com/LUOSENGWA/MFGraph/internal/layout"
 	"github.com/LUOSENGWA/MFGraph/internal/pathx"
 	"github.com/LUOSENGWA/MFGraph/internal/ports"
 	"github.com/LUOSENGWA/MFGraph/internal/tree"
@@ -144,12 +145,12 @@ func generationConflict(current int64) *Error {
 //     (reason missing_in_storage);
 //  4. tree.Apply builds the new tree, rewriting only the changed paths; a
 //     tree equal to the base is refused (no_changes);
-//  5. the new tree nodes are stored;
-//  6. one transaction inserts the snapshot and its parent, moves the
-//     branch head with a compare-and-swap on the expected generation,
-//     marks the blobs live, appends mfgraph.commit_created and
-//     mfgraph.branch_updated (reason commit) to the outbox and completes
-//     the idempotency record.
+//  5. the new tree nodes and immutable small-file packs are stored;
+//  6. one transaction moves the branch head with a compare-and-swap on the
+//     expected generation, inserts the snapshot and its parent, publishes
+//     the new pack extents, marks the blobs live, appends
+//     mfgraph.commit_created and mfgraph.branch_updated (reason commit)
+//     to the outbox and completes the idempotency record.
 //
 // A failure before step 5 leaves nothing behind; after it, unreferenced
 // tree nodes and objects remain for garbage collection. The database never
@@ -204,8 +205,16 @@ func (s *Service) Commit(ctx context.Context, p ports.Principal, workspaceID str
 		if err := s.putNodes(ctx, ws.ID, res.Nodes); err != nil {
 			return CommitResult{}, err
 		}
+		packs, err := layout.SmallPacks(ctx, s.d.Objects, s.d.IDs.NewID, ws.StoragePrefix, s.cfg.SmallFileBytes, s.cfg.PackBytes, blobs)
+		if err != nil {
+			if layout.Missing(err) {
+				return CommitResult{}, blobMissing(ReasonMissingInStorage, "invalid staged content", nil)
+			}
+			return CommitResult{}, mapErr(err, "pack")
+		}
 		return s.record(ctx, p, ws, branch, head, record{
-			root: res.Root, delta: res.Delta, trigger: ports.TriggerManual, message: req.Message,
+			packs: packs,
+			root:  res.Root, delta: res.Delta, trigger: ports.TriggerManual, message: req.Message,
 			live: hashes, event: ports.EventCommitCreated,
 		}, complete)
 	})
@@ -226,10 +235,24 @@ func (s *Service) checkBlobs(ctx context.Context, ws ports.Workspace, hashes []c
 	if len(missing) > 0 {
 		return nil, blobMissing(ReasonNotUploaded, "content not uploaded to this workspace", missing)
 	}
+	src := s.source(ws)
 	for _, h := range hashes {
-		info, err := s.d.Objects.Stat(ctx, storageKey(ws, blobs[h]))
+		b := blobs[h]
+		_, err := src.Check(ctx, b)
+		// Another commit can publish a pack between GetBlobs and the extent
+		// lookup. Recheck only that transition against the immutable live
+		// layout. The branch CAS still decides which writer wins.
+		if errors.Is(err, ports.ErrInvalidLayout) && b.Status == ports.BlobStaged && b.Chunking == ports.LayoutWhole {
+			current, readErr := s.d.Store.GetBlob(ctx, nil, ws.ID, h)
+			if readErr != nil {
+				err = readErr
+			} else if current.Status == ports.BlobLive && current.Chunking == ports.LayoutPack && current.Size == b.Size {
+				blobs[h] = current
+				_, err = src.Check(ctx, current)
+			}
+		}
 		switch {
-		case errors.Is(err, ports.ErrNotFound) || err == nil && info.Size != blobs[h].Size:
+		case layout.Missing(err):
 			missing = append(missing, h.String())
 		case err != nil:
 			return nil, mapErr(err, "object")
@@ -246,8 +269,8 @@ func blobMissing(reason, message string, hashes []string) *Error {
 	return newError(CodeBlobMissing, message, map[string]any{"reason": reason, "hashes": hashes})
 }
 
-func storageKey(ws ports.Workspace, b ports.Blob) string {
-	return ws.StoragePrefix + "/" + b.StorageKey
+func (s *Service) source(ws ports.Workspace) layout.Source {
+	return layout.Source{DB: s.d.Store, Objects: s.d.Objects, Prefix: ws.StoragePrefix, Logger: s.d.Logger}
 }
 
 // treeError maps the errors of tree.Apply and tree.Graft.
@@ -289,6 +312,7 @@ type record struct {
 	message      string
 	restoredFrom string
 	live         []contenthash.Hash
+	packs        []ports.PackWrite
 	event        string
 }
 
@@ -362,6 +386,11 @@ func (s *Service) record(ctx context.Context, p ports.Principal, ws ports.Worksp
 		if err := s.d.Store.InsertSnapshot(ctx, tx, snap); err != nil {
 			return err
 		}
+		for _, w := range r.packs {
+			if err := s.publishPack(ctx, tx, ws.ID, w, now); err != nil {
+				return err
+			}
+		}
 		if len(r.live) > 0 {
 			if err := s.d.Store.MarkBlobsLive(ctx, tx, ws.ID, r.live); err != nil {
 				return err
@@ -384,6 +413,28 @@ func (s *Service) record(ctx context.Context, p ports.Principal, ws ports.Worksp
 	}
 	s.eventsCommitted()
 	return result, nil
+}
+
+// publishPack indexes only the slices this transaction publishes. The object
+// was written before the transaction, so its hash, size and offsets stay fixed.
+func (s *Service) publishPack(ctx context.Context, tx ports.Tx, ws string, w ports.PackWrite, now int64) error {
+	published := make([]ports.PackChunk, 0, len(w.Chunks))
+	for _, c := range w.Chunks {
+		e := ports.Extent{Key: w.Pack.Key, Offset: c.Offset, Length: c.Length, ChunkHash: c.Hash}
+		ok, err := s.d.Store.SetExtents(ctx, tx, ws, c.Hash, ports.LayoutPack, []ports.Extent{e}, now)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue // Another commit already made this blob live.
+		}
+		published = append(published, c)
+	}
+	if len(published) == 0 {
+		return nil // GC can reclaim the object if no other writer uses it.
+	}
+	w.Chunks = published
+	return s.d.Store.RecordPack(ctx, tx, ws, w, now)
 }
 
 func rfc3339(us int64) string { return time.UnixMicro(us).UTC().Format("2006-01-02T15:04:05.000000Z") }

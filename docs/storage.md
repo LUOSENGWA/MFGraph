@@ -2,6 +2,23 @@
 
 [English](storage.md) | [简体中文](zh-CN/storage.md)
 
+## Content layouts in 0.1.1
+
+A snapshot always identifies a file by the SHA-256 of its original bytes.
+A whole-file upload writes one extent. A pre-0.1.1 row without a layout
+keeps its original object key. A missing explicit layout yields `410 blob_missing`.
+
+At commit, newly staged whole files up to `MFGRAPH_SMALL_FILE_BYTES`
+(default 1 MiB, accepted range 1 byte to 16 MiB) are sorted by digest and
+written to uncompressed workspace packs. `MFGRAPH_PACK_BYTES` sets the target
+(default 64 MiB, range 64–256 MiB). The final pack may be smaller. Empty
+files remain whole. A branch conflict rolls back all pack metadata.
+
+Fixed layouts store one independent object per 4–16 MiB chunk, with a
+possibly shorter last chunk. A Range is relative to the logical file.
+Packed reads verify only the selected file slice. Fixed reads verify one
+chunk at a time. Neither path exposes a shared object's unrestricted URL.
+
 ## BlobStore interface
 
 ```text
@@ -49,7 +66,8 @@ Tree nodes go through the tree store (`internal/treestore`), which keeps the zst
 <storage_prefix>/                   # default: tenants/<tenant_id>/projects/<project_id>/workspaces/<workspace_id>
   objects/<hh>/<sha256>             # whole-file content (frozen)
   tree/<hh>/<sha256>.json.zst       # tree nodes: zstd of the canonical bytes (frozen)
-  packs/<pack_id>.pack              # later slice
+  chunks/<sha256>                   # SHA-256 of one fixed chunk
+  packs/<sha256>.pack               # SHA-256 of the uncompressed pack
   uploads/<upload_id>/              # later slice
   derived/<source_hash>/<kind>/
   trash/<yyyy>/<mm>/
@@ -59,11 +77,22 @@ The storage prefix is fixed when the workspace is created; the database stores k
 
 ## Commit protocol
 
-1. write content objects (immutable; whole-file `sha256`);
-2. write pack files (optional);
-3. write tree nodes (hash-addressed; the root node **is** the manifest);
-4. DB transaction: snapshot (`root_tree_hash`) + parents + branch CAS + outbox — no bulk `snapshot_entries` write;
-5. orphan objects are GC'd (see GC below).
+1. Stage immutable content and record the whole-file SHA-256.
+2. Check the referenced objects and write the changed tree nodes. The root node is the manifest.
+3. Write immutable packs for eligible staged files.
+4. In one database transaction, advance the branch by compare-and-swap, insert the snapshot and parents, switch staged extents, index the published slices, mark blobs live and append outbox events.
+
+If another commit has already made a blob live, `SetExtents` returns `false`
+and the blob keeps its existing layout. Only newly published slices enter
+the index, at their original byte offsets. The pack's bytes, size and hash
+stay unchanged. Identical pack bytes can serve different file boundaries
+under the same pack ID.
+
+If no slice is published, the transaction skips both `packs` and `chunks`
+for that pack. A failed transaction also leaves no new metadata. A writer
+never deletes the object on either path because another snapshot may use
+it. Only a fully unreferenced pack is eligible for garbage collection after
+the grace period.
 
 There is no distributed transaction across DB and object storage. A commit is a **file/version correlation point**; workflow refs are observed, not transactional.
 

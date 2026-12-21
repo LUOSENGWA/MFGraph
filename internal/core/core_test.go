@@ -722,6 +722,48 @@ func TestListsAndPagination(t *testing.T) {
 	wantCode(t, "timeline of another workspace's branch", err, core.CodeNotFound)
 }
 
+type interleavedBlobs struct {
+	*memory.Store
+	afterRead func()
+}
+
+func (s *interleavedBlobs) GetBlobs(ctx context.Context, tx ports.Tx, ws string, hashes []contenthash.Hash) (map[contenthash.Hash]ports.Blob, error) {
+	blobs, err := s.Store.GetBlobs(ctx, tx, ws, hashes)
+	if f := s.afterRead; f != nil {
+		s.afterRead = nil
+		f()
+	}
+	return blobs, err
+}
+
+func TestConcurrentPackPublication(t *testing.T) {
+	store := &interleavedBlobs{}
+	e := newEnvStore(t, core.Config{}, func(m *memory.Store) ports.Store {
+		store.Store = m
+		return store
+	})
+	ws := e.workspace(alice)
+	id := ws.Workspace.ID
+	hash := e.upload(alice, id, "shared")
+	var winner core.CommitResult
+	// The first request sees a staged whole blob. The competing writer
+	// publishes a pack before the first request loads the extents.
+	store.afterRead = func() {
+		winner = e.commit(alice, id, ws.MainBranchID, 1, put("winner", hash))
+		// The live pack must be sufficient even without the staging object.
+		h, err := contenthash.Parse(hash)
+		e.must(err)
+		e.must(e.objs.Delete(ctx, storagekey.Join(ws.Workspace.StoragePrefix, storagekey.ObjectKey(h))))
+	}
+	_, err := e.svc.Commit(ctx, alice, id, core.CommitRequest{
+		BranchID: ws.MainBranchID, ExpectedGeneration: 1, Changes: []core.Change{put("other", hash)},
+	}, "")
+	wantCode(t, "lost race", err, core.CodeConflict, "current_generation", 2)
+	if got := e.read(alice, winner.SnapshotID, "winner"); got != "shared" {
+		t.Fatal(got)
+	}
+}
+
 func TestConcurrentCommitsOneWins(t *testing.T) {
 	e := newEnv(t, core.Config{})
 	sd := e.seed(alice)
@@ -758,7 +800,7 @@ func TestConcurrentCommitsOneWins(t *testing.T) {
 }
 
 func TestDownloadOfLostContent(t *testing.T) {
-	e := newEnv(t, core.Config{})
+	e := newEnv(t, core.Config{SmallFileBytes: -1})
 	sd := e.seed(alice)
 	f, err := e.svc.GetFile(ctx, alice, sd.first.SnapshotID, "a.txt")
 	e.must(err)
@@ -770,7 +812,7 @@ func TestDownloadOfLostContent(t *testing.T) {
 // TestDownloadOfDamagedContent: a stored object whose size is not the
 // file's is refused before anything is sent, and logged.
 func TestDownloadOfDamagedContent(t *testing.T) {
-	e := newEnv(t, core.Config{})
+	e := newEnv(t, core.Config{SmallFileBytes: -1})
 	sd := e.seed(alice)
 	f, err := e.svc.GetFile(ctx, alice, sd.first.SnapshotID, "docs/b.txt")
 	e.must(err)
@@ -962,4 +1004,25 @@ func TestRestoreAndCommitRace(t *testing.T) {
 		t.Fatalf("the restore won %d rounds, but the commit wins every odd round", restores)
 	}
 	t.Logf("the restore won %d of the 15 racing rounds", restores)
+}
+
+func TestPackedContentLoss(t *testing.T) {
+	e := newEnv(t, core.Config{})
+	sd := e.seed(alice)
+	f, err := e.svc.GetFile(ctx, alice, sd.first.SnapshotID, "a.txt")
+	e.must(err)
+	es, err := e.store.Extents(ctx, nil, sd.ws.Workspace.ID, f.Entry.Hash)
+	e.must(err)
+	if len(es) != 1 || !strings.HasPrefix(es[0].Key, "packs/") {
+		t.Fatal(es)
+	}
+	key := storagekey.Join(sd.ws.Workspace.StoragePrefix, es[0].Key)
+	info, err := e.objs.Stat(ctx, key)
+	e.must(err)
+	e.objs.Corrupt(key, make([]byte, info.Size))
+	_, err = f.Open(ctx, 0, 1)
+	wantCode(t, "corrupt packed slice", err, core.CodeBlobMissing)
+	e.must(e.objs.Delete(ctx, key))
+	_, err = f.Open(ctx, 0, -1)
+	wantCode(t, "missing pack", err, core.CodeBlobMissing)
 }
