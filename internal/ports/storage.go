@@ -40,11 +40,18 @@ type Capabilities struct {
 
 // ObjectInfo is the metadata of a stored object.
 type ObjectInfo struct {
-	Key     string
-	Size    int64
-	Hash    contenthash.Hash // zero when the backend does not know it
-	ETag    string           // backend ETag, if any
-	ModTime time.Time
+	Key       string
+	Size      int64
+	Hash      contenthash.Hash // zero when the backend does not know it
+	ETag      string           // backend ETag, if any
+	ModTime   time.Time
+	VersionID string // set when the backend identifies an exact object version
+}
+
+// DirectoryVersionCleaner can reclaim every version and delete marker in a
+// private directory after its upload session is terminal.
+type DirectoryVersionCleaner interface {
+	DeleteDirectoryVersions(ctx context.Context, dir string) error
 }
 
 // ReadLimited reads r up to and including its end, as long as that is at
@@ -88,6 +95,9 @@ func ReadLimited(r io.Reader, w io.Writer, limit int64) (n int64, over bool, err
 type BlobStore interface {
 	Capabilities() Capabilities
 
+	// Walk visits the current objects below a directory, excluding sibling prefixes.
+	Walk(ctx context.Context, dir string, visit func(ObjectInfo) error) error
+
 	// PutIfAbsent stores the size bytes read from r under key. The SHA-256 of
 	// the bytes must equal h and their number must equal size, otherwise
 	// nothing is stored and ErrHashMismatch / ErrSizeMismatch is returned. If
@@ -96,14 +106,13 @@ type BlobStore interface {
 	PutIfAbsent(ctx context.Context, key string, r io.Reader, size int64, h contenthash.Hash) (created bool, err error)
 
 	// PutStream stores the bytes read from r, to its end, under the key
-	// keyOf returns for their hash. The bytes are hashed while they are
-	// written to a temporary object below the key prefix tmpDir (on the same
-	// backend, so that they are written once and then moved to the key),
-	// and memory use does not grow with the size. More than maxSize bytes
-	// give ErrTooLarge; a hash other than expected (if expected is not zero)
-	// gives ErrHashMismatch; in both cases nothing is stored. If an intact
-	// object exists under the key, the temporary object is discarded and
-	// created is false. info has the key, size and hash of the object.
+	// keyOf returns for their hash. Backends verify the bytes before
+	// publication with bounded memory. They may stage a temporary object
+	// under tmpDir or publish a fully verified buffer directly. More than
+	// maxSize bytes give ErrTooLarge. A mismatch with a nonzero expected
+	// hash gives ErrHashMismatch. Neither error publishes the object.
+	// An intact existing object is kept and created is false. info has
+	// the key, size and hash of the object.
 	PutStream(ctx context.Context, tmpDir string, r io.Reader, maxSize int64, expected contenthash.Hash,
 		keyOf func(contenthash.Hash) string) (info ObjectInfo, created bool, err error)
 

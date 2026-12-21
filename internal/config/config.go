@@ -31,6 +31,13 @@ const (
 	EnvStorageRoot         = "MFGRAPH_STORAGE_ROOT"
 	EnvDataDir             = "MFGRAPH_DATA_DIR"
 	EnvTenantID            = "MFGRAPH_TENANT_ID"
+	EnvBlobBackend         = "MFGRAPH_BLOB_BACKEND"
+	EnvS3Endpoint          = "MFGRAPH_S3_ENDPOINT"
+	EnvS3Bucket            = "MFGRAPH_S3_BUCKET"
+	EnvAWSRegion           = "AWS_REGION"
+	EnvAWSAccessKey        = "AWS_ACCESS_KEY_ID"
+	EnvAWSSecretKey        = "AWS_SECRET_ACCESS_KEY"
+	EnvAWSSessionToken     = "AWS_SESSION_TOKEN"
 	EnvMaxUploadBytes      = "MFGRAPH_MAX_UPLOAD_BYTES"
 	EnvPackBytes           = "MFGRAPH_PACK_BYTES"
 	EnvSmallFileBytes      = "MFGRAPH_SMALL_FILE_BYTES"
@@ -57,7 +64,7 @@ var Variables = []string{
 	EnvKernelMigrations, EnvStorageRoot, EnvDataDir, EnvTenantID, EnvMaxUploadBytes, EnvMaxJSONBodyBytes, EnvPackBytes, EnvSmallFileBytes,
 	EnvMaxCommitChanges, EnvAuthTokens, EnvLogLevel, EnvLogFormat, EnvLogPseudonymKey, EnvShutdownTimeout,
 	EnvIdempotencyLease, EnvTrustedHeaderPrefix, EnvInternalTokenHeader, EnvOutboxTable, EnvModuleID, EnvModuleSocket,
-	EnvModuleInternalToken,
+	EnvModuleInternalToken, EnvBlobBackend, EnvS3Endpoint, EnvS3Bucket, EnvAWSRegion, EnvAWSAccessKey, EnvAWSSecretKey, EnvAWSSessionToken,
 }
 
 // Aliases are pairs of names of one setting: the name MFGraph has always
@@ -164,7 +171,9 @@ type Config struct {
 	OpsDSN string
 	// StorageRoot is the root directory of the POSIX blob store; required
 	// when DBDSN is set.
-	StorageRoot string
+	StorageRoot                                 string
+	BlobBackend, S3Endpoint, S3Bucket, S3Region string
+	S3AccessKey, S3SecretKey, S3SessionToken    string
 	// TenantID is the tenant of every project and workspace (a ULID): in
 	// standalone mode default 00000000000000000000000000; module mode
 	// requires a fixed tenant ULID other than that one.
@@ -269,8 +278,13 @@ func (c *Config) SetSocket(path string) error {
 // shutdown timeout of at most 8 s, and a forwarder connection with the
 // character set utf8mb4 (ForwarderDSN).
 func (c Config) CheckServe() error {
+	if c.BlobBackend == "s3" || c.S3Endpoint != "" || c.S3Bucket != "" {
+		if c.S3Endpoint == "" || c.S3Bucket == "" || c.S3Region == "" || c.S3AccessKey == "" || c.S3SecretKey == "" {
+			return fmt.Errorf("config: S3 requires %s, %s, %s, %s and %s", EnvS3Endpoint, EnvS3Bucket, EnvAWSRegion, EnvAWSAccessKey, EnvAWSSecretKey)
+		}
+	}
 	if !c.Module() {
-		if c.DBDSN != "" && c.StorageRoot == "" {
+		if c.DBDSN != "" && c.StorageRoot == "" && c.BlobBackend != "s3" {
 			return fmt.Errorf("config: %s is set, so %s is required", EnvDBDSN, EnvStorageRoot)
 		}
 		return nil
@@ -441,6 +455,18 @@ func Load(getenv func(string) string) (Config, error) {
 		c.TenantID = v
 	} else if !module {
 		c.TenantID = DefaultTenantID
+	}
+	c.BlobBackend = getenv(EnvBlobBackend)
+	if c.BlobBackend == "" {
+		c.BlobBackend = "posix"
+	}
+	if c.BlobBackend != "posix" && c.BlobBackend != "s3" {
+		return Config{}, fmt.Errorf("config: %s must be posix or s3", EnvBlobBackend)
+	}
+	c.S3Endpoint, c.S3Bucket = getenv(EnvS3Endpoint), getenv(EnvS3Bucket)
+	if c.BlobBackend == "s3" || c.S3Endpoint != "" || c.S3Bucket != "" {
+		c.S3Region, c.S3AccessKey = getenv(EnvAWSRegion), getenv(EnvAWSAccessKey)
+		c.S3SecretKey, c.S3SessionToken = getenv(EnvAWSSecretKey), getenv(EnvAWSSessionToken)
 	}
 	if c.SmallFileBytes, err = parsePositive(getenv, EnvSmallFileBytes, 1<<20); err != nil || c.SmallFileBytes > 16<<20 {
 		return Config{}, fmt.Errorf("config: %s must be 1 byte to 16 MiB", EnvSmallFileBytes)
