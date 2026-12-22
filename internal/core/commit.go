@@ -397,7 +397,7 @@ func (s *Service) record(ctx context.Context, p ports.Principal, ws ports.Worksp
 			}
 		}
 		if len(r.live) > 0 {
-			if err := s.d.Store.MarkBlobsLive(ctx, tx, ws.ID, r.live); err != nil {
+			if err := s.publishBlobs(ctx, tx, ws.ID, r.live); err != nil {
 				return err
 			}
 		}

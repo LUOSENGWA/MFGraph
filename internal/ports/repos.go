@@ -230,7 +230,7 @@ type BlobRepo interface {
 	InsertBlob(ctx context.Context, tx Tx, b Blob) error
 	GetBlob(ctx context.Context, tx Tx, workspaceID string, h contenthash.Hash) (Blob, error)
 	// GetBlobs returns the rows that exist among hashes; missing hashes are
-	// absent from the map.
+	// absent from the map. A transaction locks returned rows for publication.
 	GetBlobs(ctx context.Context, tx Tx, workspaceID string, hashes []contenthash.Hash) (map[contenthash.Hash]Blob, error)
 	// MarkBlobsLive sets the status of the given staged rows to live.
 	MarkBlobsLive(ctx context.Context, tx Tx, workspaceID string, hashes []contenthash.Hash) error

@@ -14,6 +14,7 @@ type ManifestEntry struct {
 	Mode       *int
 	Size       *int64
 }
+
 type SnapshotRequest struct {
 	BranchID, Message, Trigger, ExpectedRoot string
 	Parents                                  []string
@@ -34,6 +35,7 @@ func snapshotSpec(snap ports.Snapshot, kind, restoredFrom string) eventSpec {
 	}
 	return e
 }
+
 func headEvent(b ports.Branch, snapshot, reason string) eventSpec {
 	var prev *string
 	if b.HeadSnapshotID != "" {
@@ -41,6 +43,7 @@ func headEvent(b ports.Branch, snapshot, reason string) eventSpec {
 	}
 	return eventSpec{kind: ports.EventBranchUpdated, workspaceID: b.WorkspaceID, key: b.ID, version: b.Generation + 1, data: branchUpdatedData{WorkspaceID: b.WorkspaceID, BranchID: b.ID, RefName: b.RefName, PreviousHeadSnapshotID: prev, HeadSnapshotID: snapshot, Generation: b.Generation + 1, Reason: reason}}
 }
+
 func (s *Service) newSnapshot(p ports.Principal, ws ports.Workspace, b ports.Branch, now int64, trigger, msg string, root contenthash.Hash, stats tree.Stats, parents []string) ports.Snapshot {
 	return ports.Snapshot{ID: s.d.IDs.NewID(), WorkspaceID: ws.ID, ProjectID: ws.ProjectID, BranchID: b.ID, RefName: b.RefName, AuthorRef: p.Ref, AuthorType: p.ActorType, AuthorPrincipalUID: p.PrincipalUID, OnBehalfOfRef: p.OnBehalfOfRef, OnBehalfOfType: p.OnBehalfOfType, Message: msg, TriggerKind: trigger, RootTreeHash: root, TreeFormatVersion: tree.FormatVersion, ParentIDs: append([]string{}, parents...), EntryCount: stats.Files, TotalBytes: stats.Bytes, CreatedAtUs: now}
 }
@@ -48,15 +51,23 @@ func (s *Service) newSnapshot(p ports.Principal, ws ports.Workspace, b ports.Bra
 func (s *Service) importFiles(ctx context.Context, ws ports.Workspace, r SnapshotRequest) (contenthash.Hash, tree.Stats, []contenthash.Hash, error) {
 	var zero contenthash.Hash
 	var stats tree.Stats
+	// A manifest may reference one object under many paths. Check its
+	// layout and promote it once but count every file in the tree.
 	hashes := make([]contenthash.Hash, len(r.Files))
+	seen := make(map[contenthash.Hash]bool)
+	var unique []contenthash.Hash
 	for i, f := range r.Files {
 		h, err := contenthash.Parse(f.Hash)
 		if err != nil {
 			return zero, stats, nil, invalid("invalid manifest digest")
 		}
 		hashes[i] = h
+		if !seen[h] {
+			unique = append(unique, h)
+			seen[h] = true
+		}
 	}
-	blobs, err := s.checkBlobs(ctx, ws, hashes)
+	blobs, err := s.checkBlobs(ctx, ws, unique)
 	if err != nil {
 		return zero, stats, nil, err
 	}
@@ -85,7 +96,29 @@ func (s *Service) importFiles(ctx context.Context, ws ports.Workspace, r Snapsho
 	if r.ExpectedRoot != "" && root.String() != r.ExpectedRoot {
 		return zero, stats, nil, invalidReason(ReasonChecksumMismatch, "root manifest digest mismatch")
 	}
-	return root, stats, hashes, s.putNodes(ctx, ws, nodes)
+	return root, stats, unique, s.putNodes(ctx, ws, nodes)
+}
+
+// MarkBlobsLive skips rows that no longer exist. Verify the final state
+// under the fence so a lost staging row rolls back the entire publication.
+func (s *Service) publishBlobs(ctx context.Context, tx ports.Tx, workspace string, hashes []contenthash.Hash) error {
+	if err := s.d.Store.MarkBlobsLive(ctx, tx, workspace, hashes); err != nil {
+		return err
+	}
+	current, err := s.d.Store.GetBlobs(ctx, tx, workspace, hashes)
+	if err != nil {
+		return err
+	}
+	var missing []string
+	for _, h := range hashes {
+		if current[h].Status != ports.BlobLive {
+			missing = append(missing, h.String())
+		}
+	}
+	if len(missing) != 0 {
+		return blobMissing(ReasonNotUploaded, "content no longer available in this workspace", missing)
+	}
+	return nil
 }
 
 func (s *Service) CreateSnapshot(ctx context.Context, p ports.Principal, id string, r SnapshotRequest, key string) (ports.Snapshot, error) {
@@ -138,7 +171,7 @@ func (s *Service) CreateSnapshot(ctx context.Context, p ports.Principal, id stri
 				r.Parents = []string{head.snap.ID}
 			}
 		}
-		now := max(s.nowUs(), head.snap.CreatedAtUs+2)
+		now := max(s.nowUs(), b.UpdatedAtUs+2, head.snap.CreatedAtUs+2)
 		seen := map[string]bool{}
 		for _, id := range r.Parents {
 			if !isULID(id) || seen[id] {
@@ -199,7 +232,7 @@ func (s *Service) CreateSnapshot(ctx context.Context, p ports.Principal, id stri
 				return err
 			}
 			if len(live) > 0 {
-				if err := s.d.Store.MarkBlobsLive(ctx, tx, ws.ID, live); err != nil {
+				if err := s.publishBlobs(ctx, tx, ws.ID, live); err != nil {
 					return err
 				}
 			}
