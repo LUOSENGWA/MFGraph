@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/LUOSENGWA/MFGraph/internal/ids"
 	"github.com/LUOSENGWA/MFGraph/internal/ports"
 )
 
@@ -225,14 +226,14 @@ func Authenticate(a ports.Authenticator, public map[string]bool) func(http.Handl
 			if slot, ok := r.Context().Value(actorSlotKey{}).(*actorSlot); ok {
 				slot.p, slot.claims, slot.ok = p, rc, true
 			}
-			ids, tokens := r.Header.Values("X-MFGraph-Lock-Id"), r.Header.Values("X-MFGraph-Fencing-Token")
-			if len(ids) > 1 || len(tokens) > 1 {
+			lockIDs, tokens := r.Header.Values("X-MFGraph-Lock-Id"), r.Header.Values("X-MFGraph-Fencing-Token")
+			if len(lockIDs) > 1 || len(tokens) > 1 {
 				WriteError(w, r, NewError(CodeInvalidRequest, "ambiguous lock credentials", nil))
 				return
 			}
-			if len(ids) == 1 {
-				p.Proof.ID = ids[0]
-				if p.Proof.ID == "" {
+			if len(lockIDs) == 1 {
+				p.Proof.ID = lockIDs[0]
+				if !ids.Valid(p.Proof.ID) {
 					WriteError(w, r, NewError(CodeInvalidRequest, "invalid lock ID", nil))
 					return
 				}

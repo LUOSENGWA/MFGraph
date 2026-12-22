@@ -22,10 +22,10 @@ func (h *handlers) AcquireLock(ctx context.Context, req gen.AcquireLockRequestOb
 		return nil, err
 	}
 	b := req.Body
-	if b == nil || b.TtlSeconds != nil && *b.TtlSeconds <= 0 {
-		return nil, NewError(CodeInvalidRequest, "expected lease and positive TTL", nil)
+	if b == nil || b.PathPrefix == nil || b.TtlSeconds != nil && *b.TtlSeconds <= 0 {
+		return nil, NewError(CodeInvalidRequest, "expected path_prefix, mode and a positive TTL when supplied", nil)
 	}
-	l, err := s.Acquire(ctx, p, req.WorkspaceId, core.LeaseRequest{Prefix: b.PathPrefix, Mode: b.Mode, Instance: str(b.HolderInstanceId), Reason: str(b.Reason), TTL: number(b.TtlSeconds)}, str(req.Params.IdempotencyKey))
+	l, err := s.Acquire(ctx, p, req.WorkspaceId, core.LeaseRequest{Prefix: *b.PathPrefix, Mode: b.Mode, Instance: str(b.HolderInstanceId), Reason: str(b.Reason), TTL: number(b.TtlSeconds)}, str(req.Params.IdempotencyKey))
 	return gen.AcquireLock201JSONResponse(credential(l)), err
 }
 func (h *handlers) ListLocks(ctx context.Context, req gen.ListLocksRequestObject) (gen.ListLocksResponseObject, error) {
@@ -53,6 +53,9 @@ func (h *handlers) RenewLock(ctx context.Context, req gen.RenewLockRequestObject
 		return nil, NewError(CodeInvalidRequest, "expected renewal and positive TTL", nil)
 	}
 	if b.FencingToken != nil {
+		if *b.FencingToken <= 0 {
+			return nil, NewError(CodeInvalidRequest, "invalid fencing credential", nil)
+		}
 		if p.Proof.Token != 0 && p.Proof.Token != *b.FencingToken {
 			return nil, NewError(CodeInvalidRequest, "inconsistent lock credentials", nil)
 		}

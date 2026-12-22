@@ -187,9 +187,11 @@ func (e TreeEntryType) Valid() bool {
 type AcquireLease struct {
 	HolderInstanceId *string `json:"holder_instance_id,omitempty"`
 	Mode             string  `json:"mode"`
-	PathPrefix       string  `json:"path_prefix"`
-	Reason           *string `json:"reason,omitempty"`
-	TtlSeconds       *int64  `json:"ttl_seconds,omitempty"`
+
+	// PathPrefix Required. The empty string explicitly selects the entire workspace.
+	PathPrefix *string `json:"path_prefix"`
+	Reason     *string `json:"reason,omitempty"`
+	TtlSeconds *int64  `json:"ttl_seconds,omitempty"`
 }
 
 // ActorRef Actor reference: the identity string of whoever performed an operation
@@ -1098,8 +1100,10 @@ type FenceHeader = int64
 // IdempotencyKey defines model for IdempotencyKey.
 type IdempotencyKey = string
 
-// LeaseIdHeader defines model for LeaseIdHeader.
-type LeaseIdHeader = string
+// LeaseIdHeader ULID, 26 uppercase Crockford base32 characters.
+//
+// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+type LeaseIdHeader = ULID
 
 // Limit defines model for Limit.
 type Limit = int32
@@ -1179,7 +1183,9 @@ type UploadTimeout = Error
 // ReleaseLockParams defines parameters for ReleaseLock.
 type ReleaseLockParams struct {
 	// XRequestId Client request ID; reused when valid, otherwise replaced.
-	XRequestId           *RequestId   `json:"X-Request-Id,omitempty"`
+	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
+
+	// XMFGraphFencingToken The token issued for that lease. Renewal and release use the ID in the URL.
 	XMFGraphFencingToken *FenceHeader `json:"X-MFGraph-Fencing-Token,omitempty"`
 }
 
@@ -1198,8 +1204,10 @@ type RenewLockParams struct {
 	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
 
 	// IdempotencyKey Retry key (UUID or ULID recommended); see Conventions.
-	IdempotencyKey       *IdempotencyKey `json:"Idempotency-Key,omitempty"`
-	XMFGraphFencingToken *FenceHeader    `json:"X-MFGraph-Fencing-Token,omitempty"`
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+
+	// XMFGraphFencingToken The token issued for that lease. Renewal and release use the ID in the URL.
+	XMFGraphFencingToken *FenceHeader `json:"X-MFGraph-Fencing-Token,omitempty"`
 }
 
 // TakeoverLockParams defines parameters for TakeoverLock.
@@ -1266,8 +1274,11 @@ type GetSnapshotFileParams struct {
 
 // RestoreSnapshotParams defines parameters for RestoreSnapshot.
 type RestoreSnapshotParams struct {
-	XMFGraphLockId       *LeaseIdHeader `json:"X-MFGraph-Lock-Id,omitempty"`
-	XMFGraphFencingToken *FenceHeader   `json:"X-MFGraph-Fencing-Token,omitempty"`
+	// XMFGraphLockId One lease ID paired with X-MFGraph-Fencing-Token on a protected write.
+	XMFGraphLockId *LeaseIdHeader `json:"X-MFGraph-Lock-Id,omitempty"`
+
+	// XMFGraphFencingToken The token issued for that lease. Renewal and release use the ID in the URL.
+	XMFGraphFencingToken *FenceHeader `json:"X-MFGraph-Fencing-Token,omitempty"`
 
 	// XRequestId Client request ID; reused when valid, otherwise replaced.
 	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
@@ -1303,8 +1314,11 @@ type GetUploadParams struct {
 
 // CompleteUploadParams defines parameters for CompleteUpload.
 type CompleteUploadParams struct {
-	XMFGraphLockId       *LeaseIdHeader `json:"X-MFGraph-Lock-Id,omitempty"`
-	XMFGraphFencingToken *FenceHeader   `json:"X-MFGraph-Fencing-Token,omitempty"`
+	// XMFGraphLockId One lease ID paired with X-MFGraph-Fencing-Token on a protected write.
+	XMFGraphLockId *LeaseIdHeader `json:"X-MFGraph-Lock-Id,omitempty"`
+
+	// XMFGraphFencingToken The token issued for that lease. Renewal and release use the ID in the URL.
+	XMFGraphFencingToken *FenceHeader `json:"X-MFGraph-Fencing-Token,omitempty"`
 
 	// XRequestId Client request ID; reused when valid, otherwise replaced.
 	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
@@ -1372,8 +1386,11 @@ type DeleteBranchParams struct {
 
 // CreateCommitParams defines parameters for CreateCommit.
 type CreateCommitParams struct {
-	XMFGraphLockId       *LeaseIdHeader `json:"X-MFGraph-Lock-Id,omitempty"`
-	XMFGraphFencingToken *FenceHeader   `json:"X-MFGraph-Fencing-Token,omitempty"`
+	// XMFGraphLockId One lease ID paired with X-MFGraph-Fencing-Token on a protected write.
+	XMFGraphLockId *LeaseIdHeader `json:"X-MFGraph-Lock-Id,omitempty"`
+
+	// XMFGraphFencingToken The token issued for that lease. Renewal and release use the ID in the URL.
+	XMFGraphFencingToken *FenceHeader `json:"X-MFGraph-Fencing-Token,omitempty"`
 
 	// XRequestId Client request ID; reused when valid, otherwise replaced.
 	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
@@ -1414,9 +1431,13 @@ type CreateSnapshotParams struct {
 	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
 
 	// IdempotencyKey Retry key (UUID or ULID recommended); see Conventions.
-	IdempotencyKey       *IdempotencyKey `json:"Idempotency-Key,omitempty"`
-	XMFGraphLockId       *LeaseIdHeader  `json:"X-MFGraph-Lock-Id,omitempty"`
-	XMFGraphFencingToken *FenceHeader    `json:"X-MFGraph-Fencing-Token,omitempty"`
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+
+	// XMFGraphLockId One lease ID paired with X-MFGraph-Fencing-Token on a protected write.
+	XMFGraphLockId *LeaseIdHeader `json:"X-MFGraph-Lock-Id,omitempty"`
+
+	// XMFGraphFencingToken The token issued for that lease. Renewal and release use the ID in the URL.
+	XMFGraphFencingToken *FenceHeader `json:"X-MFGraph-Fencing-Token,omitempty"`
 }
 
 // GetTimelineParams defines parameters for GetTimeline.

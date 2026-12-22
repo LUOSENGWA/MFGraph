@@ -76,7 +76,7 @@ func workspaceJSON(v core.WorkspaceView) gen.Workspace {
 }
 
 func branchJSON(b ports.Branch) gen.Branch {
-	return gen.Branch{BranchId: b.ID, WorkspaceId: b.WorkspaceID,WorkstreamId:nullable(b.WorkstreamID), BranchName: b.Name, RefName: b.RefName, BranchType: b.Type,
+	return gen.Branch{BranchId: b.ID, WorkspaceId: b.WorkspaceID, WorkstreamId: nullable(b.WorkstreamID), BranchName: b.Name, RefName: b.RefName, BranchType: b.Type,
 		HeadSnapshotId: nullable(b.HeadSnapshotID), Generation: b.Generation, Status: b.Status, CreatedAt: ts(b.CreatedAtUs),
 		UpdatedAt: ts(b.UpdatedAtUs)}
 }

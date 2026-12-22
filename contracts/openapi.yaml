@@ -1675,14 +1675,17 @@ components:
     LeaseIdHeader:
       name: X-MFGraph-Lock-Id
       in: header
+      description: One lease ID paired with X-MFGraph-Fencing-Token on a protected write.
       schema:
-        type: string
+        $ref: '#/components/schemas/ULID'
     FenceHeader:
       name: X-MFGraph-Fencing-Token
       in: header
+      description: The token issued for that lease. Renewal and release use the ID in the URL.
       schema:
         type: integer
         format: int64
+        minimum: 1
     LockId:
       name: lock_id
       in: path
@@ -2058,6 +2061,8 @@ components:
       properties:
         path_prefix:
           type: string
+          description: Required. The empty string explicitly selects the entire workspace.
+          x-go-type: '*string'
         mode:
           type: string
         ttl_seconds:

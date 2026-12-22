@@ -39,10 +39,12 @@ const (
 
 // codeStatus is the HTTP status of every code.
 var codeStatus = map[string]int{
-	CodeInvalidRequest:  http.StatusBadRequest,
-	CodeUnauthenticated: http.StatusUnauthorized,
-	CodeForbidden:       http.StatusForbidden,
-	"lock_conflict":     409, "stale_fencing": 409, "lock_expired": 410,
+	CodeInvalidRequest:      http.StatusBadRequest,
+	CodeUnauthenticated:     http.StatusUnauthorized,
+	CodeForbidden:           http.StatusForbidden,
+	"lock_conflict":         http.StatusConflict,
+	"stale_fencing":         http.StatusConflict,
+	"lock_expired":          http.StatusGone,
 	"capability_denied":     http.StatusForbidden,
 	CodeNotFound:            http.StatusNotFound,
 	CodeConflict:            http.StatusConflict,
