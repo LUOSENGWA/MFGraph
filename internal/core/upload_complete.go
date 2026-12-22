@@ -19,7 +19,11 @@ func receipt(u ports.Upload) UploadReceipt {
 // this transaction, so the final settlement must check again under the fence.
 // Completed receipts can be replayed without changing any protected state.
 func (s *Service) checkCompletion(ctx context.Context, tx ports.Tx, p ports.Principal, ws ports.Workspace, u ports.Upload) error {
-	if err := s.preflight(ctx, tx, p, ws, []string{u.Path}, contenthash.Hash{}, contenthash.Hash{}); err != nil {
+	guard, err := s.guardWrite(ctx, tx, p, ws)
+	if err != nil {
+		return err
+	}
+	if err := guard.check(u.Path); err != nil {
 		return err
 	}
 	if u.Expires <= s.nowUs() {

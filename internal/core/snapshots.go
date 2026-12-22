@@ -176,10 +176,7 @@ func (s *Service) CreateSnapshot(ctx context.Context, p ports.Principal, id stri
 		if err != nil {
 			return zero, err
 		}
-		err = s.d.Store.WithTx(ctx, func(ctx context.Context, tx ports.Tx) error {
-			if err := s.preflight(ctx, tx, p, ws, nil, head.root, root); err != nil {
-				return err
-			}
+		err = s.withSnapshotWrite(ctx, p, ws, nil, head.root, root, func(ctx context.Context, tx ports.Tx) error {
 			if b.ID != "" {
 				current, err := s.d.Store.GetBranch(ctx, tx, b.ID)
 				if err != nil {

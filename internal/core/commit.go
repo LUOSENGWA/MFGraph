@@ -367,10 +367,7 @@ func (s *Service) record(ctx context.Context, p ports.Principal, ws ports.Worksp
 		return CommitResult{}, err
 	}
 	errCAS := errors.New("generation changed")
-	err = s.d.Store.WithTx(ctx, func(ctx context.Context, tx ports.Tx) error {
-		if err := s.preflight(ctx, tx, p, ws, r.paths, head.root, r.root); err != nil {
-			return err
-		}
+	err = s.withSnapshotWrite(ctx, p, ws, r.paths, head.root, r.root, func(ctx context.Context, tx ports.Tx) error {
 		current, err := s.d.Store.GetBranch(ctx, tx, branch.ID)
 		if err != nil {
 			return err

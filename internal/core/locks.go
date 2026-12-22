@@ -5,10 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/LUOSENGWA/MFGraph/internal/contenthash"
 	"github.com/LUOSENGWA/MFGraph/internal/pathx"
 	"github.com/LUOSENGWA/MFGraph/internal/ports"
-	"github.com/LUOSENGWA/MFGraph/internal/tree"
 )
 
 type LeaseRequest struct {
@@ -181,7 +179,7 @@ func (s *Service) UpdateLease(ctx context.Context, p ports.Principal, id, op str
 		if strings.TrimSpace(r.Reason) == "" {
 			return zero, invalid("an administrative action requires a reason")
 		}
-	} else if (p.Proof.ID != "" && p.Proof.ID != id) || p.Proof.Token != l.Token || p.Ref != l.Owner || p.ActorType != l.OwnerType {
+	} else if (p.Proof.ID != "" && p.Proof.ID != id) || !ownsLease(p, l) {
 		return zero, stale()
 	}
 	return s.changeLease(ctx, p, ws, id, op, r, key)
@@ -270,71 +268,4 @@ func (s *Service) changeLease(ctx context.Context, p ports.Principal, ws ports.W
 		s.d.Logger.Info("lease action", "operation", op, "workspace_id", ws.ID, "lock_id", result.ID, "mode", result.Mode, "success", err == nil)
 		return result, mapErr(err, "lock")
 	})
-}
-
-// preflight holds the fence until the caller commits. A nil path list
-// means a complete root replacement. Diff only when locks are present.
-func (s *Service) preflight(ctx context.Context, tx ports.Tx, p ports.Principal, ws ports.Workspace, paths []string, from, to contenthash.Hash) error {
-	_, active, err := s.fenced(ctx, tx, ws)
-	if err != nil {
-		return err
-	}
-	var held ports.Lease
-	if p.Proof != (ports.LockProof{}) {
-		for _, l := range active {
-			if l.ID == p.Proof.ID {
-				held = l
-				break
-			}
-		}
-		if held.ID == "" {
-			l, err := s.d.Store.GetLease(ctx, tx, p.Proof.ID)
-			if err == nil && l.WorkspaceID == ws.ID && l.Status == "expired" && l.Token == p.Proof.Token {
-				return expiredLease()
-			}
-			return stale()
-		}
-		if held.Token != p.Proof.Token || held.Owner != p.Ref || held.OwnerType != p.ActorType {
-			return stale()
-		}
-	}
-	if len(active) == 0 {
-		return nil
-	}
-	check := func(path string) error {
-		n, _, err := pathx.NormalizeLookup(path)
-		if err != nil {
-			return err
-		}
-		for _, other := range active {
-			if overlaps(other.Prefix, n) && (held.ID == "" || !containsPath(held.Prefix, n)) {
-				return lockConflict(other)
-			}
-		}
-		return nil
-	}
-	if paths != nil {
-		for _, path := range paths {
-			if err := check(path); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	var after []string
-	for {
-		items, more, err := tree.Diff(ctx, s.getter(ws), from, to, after, 256)
-		if err != nil {
-			return err
-		}
-		for _, item := range items {
-			if err := check(item.Path); err != nil {
-				return err
-			}
-		}
-		if !more {
-			return nil
-		}
-		after = strings.Split(items[len(items)-1].Path, "/")
-	}
 }
