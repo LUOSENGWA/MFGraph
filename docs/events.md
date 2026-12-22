@@ -1,8 +1,7 @@
 # Events
 
-MFGraph records an event for every change, in the same database transaction
-as the change itself (the transactional outbox, table `outbox_events`): an
-event exists exactly when its change was committed. The event kinds,
+MFGraph writes events to `outbox_events` in the same transaction as the
+corresponding change. Rollback discards both. The event kinds,
 envelopes and IDs are the same in both deployment forms:
 
 - **standalone:** the events stay in `outbox_events` (status `pending`); no
@@ -53,12 +52,12 @@ event_id = lowercase hex of sha256("mfgraph\n" + kind + "\n" + scope_id + "\n" +
 
 - `kind` is the event kind, for example `mfgraph.commit_created`;
 - `scope_id` is the project ID;
-- `key` is the snapshot ID for `mfgraph.commit_created` and
-  `mfgraph.snapshot_restored`, the branch ID for `mfgraph.branch_created`
-  and `mfgraph.branch_updated`, and the workspace ID for
-  `mfgraph.workspace_created`;
-- `version` is the new generation of the branch for the branch events and
-  `1` for the others, in decimal.
+- `key` identifies the snapshot for commit, explicit snapshot and restore events.
+  For branch, workspace and lease events it is the branch, workspace or lock ID.
+- `version` is decimal. Branch creation uses 1, head moves use the new
+  generation and archival uses the last generation plus one. Lease events
+  use the token issued to that lease solely to derive the ID. Workspace
+  and snapshot events use 1.
 
 A replayed request (the same `Idempotency-Key`) returns the stored response
 and emits nothing, and a redelivered event keeps its ID. The ID of the
@@ -73,8 +72,8 @@ example above is that of `mfgraph.workspace_created` for project
 | `mfgraph.branch_created` | a branch is created | `workspace_id`, `branch_id`, `ref_name`, `generation` |
 | `mfgraph.commit_created` | a commit creates a snapshot; followed by `mfgraph.branch_updated` with reason `commit` | `workspace_id`, `snapshot_id`, `branch_id`, `ref_name`, `root_tree_hash`, `parent_ids`, `trigger_kind`, `entry_count`, `total_bytes`, `on_behalf_of` |
 | `mfgraph.snapshot_restored` | a restore creates a snapshot; followed by `mfgraph.branch_updated` with reason `restore` | `workspace_id`, `snapshot_id`, `branch_id`, `ref_name`, `root_tree_hash`, `parent_ids`, `trigger_kind`, `entry_count`, `total_bytes`, `on_behalf_of`, `restored_from` |
-| `mfgraph.branch_updated` | a commit or a restore moved the head of a branch | `workspace_id`, `branch_id`, `ref_name`, `head_snapshot_id`, `previous_head_snapshot_id`, `generation`, `reason` |
-| `mfgraph.snapshot_created` | explicit snapshot, checkpoint or pre-restore copy | `workspace_id`, `snapshot_id`, `branch_id`, `ref_name`, `root_tree_hash`, `parent_ids`, `trigger_kind`, `entry_count`, `total_bytes`, `on_behalf_of` |
+| `mfgraph.branch_updated` | a commit, restore or explicit snapshot moved the head of a branch | `workspace_id`, `branch_id`, `ref_name`, `head_snapshot_id`, `previous_head_snapshot_id`, `generation`, `reason` |
+| `mfgraph.snapshot_created` | explicit snapshot or checkpoint, followed by `mfgraph.branch_updated` only when moving a branch | `workspace_id`, `snapshot_id`, `branch_id`, `ref_name`, `root_tree_hash`, `parent_ids`, `trigger_kind`, `entry_count`, `total_bytes`, `on_behalf_of` |
 | `mfgraph.lock_acquired` | acquisition or takeover | `lock_id`, `workspace_id`, `mode`, `expires_at_us` |
 | `mfgraph.lock_released` | release | `lock_id`, `workspace_id`, `mode` |
 | `mfgraph.lock_expired` | first observation of expiration | `lock_id`, `workspace_id`, `expired_at_us` |
@@ -90,14 +89,14 @@ Lease changes and their events commit together. Break-glass releases the existin
 
 | Field | Type | Meaning |
 |---|---|---|
-| `workspace_id`, `snapshot_id`, `branch_id`, `main_branch_id`, `head_snapshot_id`, `restored_from` | ULID | IDs; `restored_from` is the snapshot a restore copied from. |
+| `workspace_id`, `snapshot_id`, `branch_id`, `main_branch_id`, `head_snapshot_id`, `restored_from` | ULID | A detached snapshot has `branch_id: null`. A restore copies from `restored_from`. |
 | `previous_head_snapshot_id` | ULID or `null` | The head before the change; `null` for the first commit of a branch. |
-| `ref_name` | string | The ref of the branch, for example `main`. |
-| `generation` | integer | The generation of the branch after the change (a new branch has 1; every commit and restore adds 1). |
-| `reason` | string | `commit` or `restore`. |
+| `ref_name` | string | The branch ref, empty for a detached snapshot. |
+| `generation` | integer | The generation of the branch after the change (starts at 1 and increases by 1 per head move). |
+| `reason` | string | `commit`, `snapshot` or `restore`. |
 | `root_tree_hash` | string | `sha256:` and 64 lowercase hex digits. |
 | `parent_ids` | array of ULIDs | The parents of the snapshot (empty for the first one). |
-| `trigger_kind` | string | `manual` (a commit) or `restore`. |
+| `trigger_kind` | string | `manual`, `checkpoint` or `restore`. |
 | `entry_count`, `total_bytes` | integer | Files of the snapshot and the sum of their sizes. |
 | `storage_backend_id` | string | The storage backend of the workspace (never its storage location). |
 | `on_behalf_of` | object | `{"type": ..., "id": ...}`: the actor the author acted for, when the host platform named one; absent otherwise. `type` is `null` when it was not given. |
@@ -105,13 +104,12 @@ Lease changes and their events commit together. Break-glass releases the existin
 ## Order and delivery
 
 - **Within one branch, events follow its generations.** The events of one
-  transaction are emitted in the order of the table rows above
-  (`workspace_created` before `branch_created`; the snapshot event before
+  transaction have a defined order (`workspace_created` before `branch_created`, the snapshot event before
   `branch_updated`) and are one microsecond apart in the outbox, and a
   change of a branch is recorded at least two microseconds after its
   previous change; the outbox is read by its time column and then by row
   ID, so this order holds whatever the clock and the IDs do.
-- **Between branches (in this version: between workspaces), events follow
+- **Between branches, events follow
   the order in which their transactions completed,** not the time they
   record: a change that started earlier but committed later reaches the
   host table after a change that committed first. A consumer must therefore

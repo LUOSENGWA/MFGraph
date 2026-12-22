@@ -109,6 +109,14 @@ func TestManifestValidationAndCheckpoint(t *testing.T) {
 	if v.BranchID != "" || len(v.ParentIDs) != 0 || e.read(alice, v.ID, "x") != "hello" {
 		t.Fatal("invalid detached snapshot")
 	}
+	events, err := e.store.Events(ctx)
+	e.must(err)
+	ev := events[len(events)-1]
+	data := decodeEvents(t, []ports.Event{ev})[0].Data
+	branch, present := data["branch_id"]
+	if ev.Type != ports.EventSnapshotCreated || data["snapshot_id"] != v.ID || !present || branch != nil || data["ref_name"] != "" {
+		t.Fatal("detached snapshot event must match the API representation")
+	}
 	cp, err := e.svc.CreateSnapshot(ctx, alice, ws, core.SnapshotRequest{BranchID: seed.branch, Trigger: "checkpoint"}, "")
 	e.must(err)
 	b, err := e.store.GetBranch(ctx, nil, seed.branch)

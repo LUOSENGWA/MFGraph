@@ -24,7 +24,10 @@ type SnapshotRequest struct {
 }
 
 func snapshotSpec(snap ports.Snapshot, kind, restoredFrom string) eventSpec {
-	d := commitData{WorkspaceID: snap.WorkspaceID, SnapshotID: snap.ID, BranchID: snap.BranchID, RefName: snap.RefName, RootTreeHash: snap.RootTreeHash.String(), ParentIDs: snap.ParentIDs, TriggerKind: snap.TriggerKind, EntryCount: snap.EntryCount, TotalBytes: snap.TotalBytes}
+	d := commitData{WorkspaceID: snap.WorkspaceID, SnapshotID: snap.ID, RefName: snap.RefName, RootTreeHash: snap.RootTreeHash.String(), ParentIDs: snap.ParentIDs, TriggerKind: snap.TriggerKind, EntryCount: snap.EntryCount, TotalBytes: snap.TotalBytes}
+	if snap.BranchID != "" {
+		d.BranchID = &snap.BranchID
+	}
 	if snap.OnBehalfOfRef != "" {
 		a := actorOf(snap.OnBehalfOfRef, snap.OnBehalfOfType)
 		d.OnBehalfOf = &a

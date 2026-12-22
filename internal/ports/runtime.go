@@ -17,10 +17,7 @@ type ClockFunc func() time.Time
 // Now calls f.
 func (f ClockFunc) Now() time.Time { return f() }
 
-// Event kinds (docs/events.md), the same in both deployment forms. The
-// first core slice emits the first five; EventSnapshotCreated is
-// registered for explicit snapshots (checkpoints, snapshots before a
-// restore), which the first core slice does not have.
+// Both deployment forms use the event catalog in docs/events.md.
 const (
 	EventWorkspaceCreated = "mfgraph.workspace_created"
 	EventBranchCreated    = "mfgraph.branch_created"
@@ -34,8 +31,7 @@ const (
 	EventLockExpired      = "mfgraph.lock_expired"
 )
 
-// EventKinds lists every registered event kind; EmittedEventKinds those the
-// first core slice emits.
+// EventKinds is the registry. EmittedEventKinds lists the kinds the service emits.
 var (
 	EventKinds = []string{EventWorkspaceCreated, EventBranchCreated, EventCommitCreated, EventSnapshotRestored,
 		EventBranchUpdated, EventSnapshotCreated, EventLockAcquired, EventLockReleased, EventLockExpired, EventBranchDeleted}
@@ -50,7 +46,7 @@ type Event struct {
 	ID          string // event_id of the row, a ULID (the envelope has its own event_id)
 	Type        string // the event kind
 	WorkspaceID string
-	AggregateID string // the business key: snapshot, branch or workspace ID
+	AggregateID string // the business key: snapshot, branch, lease or workspace ID
 	Payload     []byte // the envelope (JSON)
 	CreatedAtUs int64  // epoch microseconds; the outbox is ordered by (CreatedAtUs, ID)
 }

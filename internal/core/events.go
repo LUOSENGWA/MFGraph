@@ -68,12 +68,13 @@ type envelope struct {
 	Data       any        `json:"data"`
 }
 
-// commitData is the data of mfgraph.commit_created. on_behalf_of names the
+// commitData is shared by snapshot events. A detached snapshot has a null
+// branch_id, just as in its HTTP representation. on_behalf_of names the
 // actor the author acted for, when there is one.
 type commitData struct {
 	WorkspaceID  string      `json:"workspace_id"`
 	SnapshotID   string      `json:"snapshot_id"`
-	BranchID     string      `json:"branch_id"`
+	BranchID     *string     `json:"branch_id"`
 	RefName      string      `json:"ref_name"`
 	RootTreeHash string      `json:"root_tree_hash"`
 	ParentIDs    []string    `json:"parent_ids"`
@@ -161,10 +162,9 @@ type lockExpiredData struct {
 //
 //	hex(sha256("mfgraph\n" + kind + "\n" + scope_id + "\n" + key + "\n" + version))
 //
-// scope_id is the project ID; key is the snapshot ID (commit_created,
-// snapshot_restored), the branch ID (branch_created, branch_updated) or the
-// workspace ID (workspace_created); version is the new generation of the
-// branch for branch events and 1 otherwise, in decimal.
+// The scope is the project and the key identifies the workspace, branch,
+// snapshot or lease. Version is the branch generation (the next generation
+// on archival), the lease token or 1 for workspace and snapshot events.
 func eventID(kind, projectID, key string, version int64) string {
 	sum := sha256.Sum256([]byte("mfgraph\n" + kind + "\n" + projectID + "\n" + key + "\n" + strconv.FormatInt(version, 10)))
 	return hex.EncodeToString(sum[:])

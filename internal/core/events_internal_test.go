@@ -108,7 +108,7 @@ func TestEventSize(t *testing.T) {
 	worst := envelope{V: 1, EventID: eventID(ports.EventSnapshotRestored, "01JD3X5Q8Z9W2V4T6R8P0N2P01", "01JD3X5Q8Z9W2V4T6R8P0N2S01", 1),
 		OccurredAt: rfc3339(1), ProjectID: "01JD3X5Q8Z9W2V4T6R8P0N2P01", Actor: actorOf(ref255, typ),
 		Data: restoreData{commitData: commitData{WorkspaceID: "01JD3X5Q8Z9W2V4T6R8P0N2W01", SnapshotID: "01JD3X5Q8Z9W2V4T6R8P0N2S01",
-			BranchID: "01JD3X5Q8Z9W2V4T6R8P0N2B01", RefName: "workstreams/01JD3X5Q8Z9W2V4T6R8P0N2B01/" + strings.Repeat("\u00e9", 127),
+			BranchID: new("01JD3X5Q8Z9W2V4T6R8P0N2B01"), RefName: "workstreams/01JD3X5Q8Z9W2V4T6R8P0N2B01/" + strings.Repeat("\u00e9", 127),
 			RootTreeHash: "sha256:" + strings.Repeat("a", 64), ParentIDs: []string{"01JD3X5Q8Z9W2V4T6R8P0N2S00", "01JD3X5Q8Z9W2V4T6R8P0N2S02"},
 			TriggerKind: "restore", EntryCount: 1 << 40, TotalBytes: 1 << 52, OnBehalfOf: &obo},
 			RestoredFrom: "01JD3X5Q8Z9W2V4T6R8P0N2S00"}}
