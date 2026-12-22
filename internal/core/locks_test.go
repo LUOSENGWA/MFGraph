@@ -1,12 +1,15 @@
 package core_test
 
 import (
-	"github.com/LUOSENGWA/MFGraph/internal/core"
-	"github.com/LUOSENGWA/MFGraph/internal/ports"
+	"context"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/LUOSENGWA/MFGraph/internal/core"
+	"github.com/LUOSENGWA/MFGraph/internal/ports"
+	"github.com/LUOSENGWA/MFGraph/internal/ports/memory"
 )
 
 func proof(p ports.Principal, l ports.Lease) ports.Principal {
@@ -115,4 +118,72 @@ func TestConcurrentExclusiveAndComplete(t *testing.T) {
 		_, err = e.svc.UpdateLease(ctx, proof(alice, l), l.ID, "release", core.LeaseRequest{}, "")
 		e.must(err)
 	}
+}
+
+// The first non-transactional read after the manifest freezes is the start
+// of assembly. Replace the lease there to exercise the final transaction.
+type leaseDuringAssembly struct {
+	*memory.Store
+	afterFreeze func()
+}
+
+func (s *leaseDuringAssembly) UploadParts(ctx context.Context, tx ports.Tx, id string) ([]ports.Part, error) {
+	if tx == nil && s.afterFreeze != nil {
+		u, err := s.GetUpload(ctx, nil, id)
+		if err != nil {
+			return nil, err
+		}
+		if u.Status == ports.UploadCompleting {
+			fn := s.afterFreeze
+			s.afterFreeze = nil
+			fn()
+		}
+	}
+	return s.Store.UploadParts(ctx, tx, id)
+}
+
+func TestUploadFencingAndSettlement(t *testing.T) {
+	wrapper := new(leaseDuringAssembly)
+	e := newEnvStore(t, core.Config{}, func(s *memory.Store) ports.Store { wrapper.Store = s; return wrapper })
+	ws := e.workspace(alice).Workspace.ID
+	ticket, err := e.svc.InitUpload(ctx, alice, core.InitUploadRequest{WorkspaceID: ws, Path: "media/file", Size: 1}, "")
+	e.must(err)
+	part, err := e.svc.PutPart(ctx, alice, ticket.ID, 1, strings.NewReader("x"), 1)
+	e.must(err)
+	l, err := e.svc.Acquire(ctx, alice, ws, core.LeaseRequest{Prefix: "media", Mode: "exclusive"}, "")
+	e.must(err)
+	check := func(status string, usage ports.Usage) {
+		t.Helper()
+		v, err := e.store.GetUpload(ctx, nil, ticket.ID)
+		e.must(err)
+		got, err := e.svc.WorkspaceUsage(ctx, alice, ws)
+		e.must(err)
+		if v.Status != status || got != usage {
+			t.Fatalf("session=%s usage=%+v, want %s %+v", v.Status, got, status, usage)
+		}
+	}
+	complete := func(p ports.Principal) error {
+		_, err := e.svc.CompleteUpload(ctx, p, ticket.ID, []ports.Part{part}, "settle")
+		return err
+	}
+	wantCode(t, "locked before freeze", complete(alice), "lock_conflict")
+	check(ports.Uploading, ports.Usage{Reserved: 1})
+	// A refused completion must still permit part replacement.
+	part, err = e.svc.PutPart(ctx, alice, ticket.ID, 1, strings.NewReader("y"), 1)
+	e.must(err)
+	var next ports.Lease
+	wrapper.afterFreeze = func() {
+		admin := alice
+		admin.Grants |= ports.Admin
+		next, err = e.svc.UpdateLease(ctx, admin, l.ID, "takeover", core.LeaseRequest{Reason: "client disconnected"}, "")
+		e.must(err)
+	}
+	wantCode(t, "takeover during assembly", complete(proof(alice, l)), "stale_fencing")
+	check(ports.UploadCompleting, ports.Usage{Reserved: 1})
+	e.must(complete(proof(alice, next)))
+	check(ports.UploadCompleted, ports.Usage{Used: 1})
+	// Replaying a completed manifest is a read, even after the lease changes.
+	_, err = e.svc.CompleteUpload(ctx, alice, ticket.ID, []ports.Part{part}, "")
+	e.must(err)
+	check(ports.UploadCompleted, ports.Usage{Used: 1})
 }
