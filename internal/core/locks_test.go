@@ -188,3 +188,64 @@ func TestUploadFencingAndSettlement(t *testing.T) {
 	e.must(err)
 	check(ports.UploadCompleted, ports.Usage{Used: 1})
 }
+
+type failTakeoverStore struct {
+	*memory.Store
+	reject bool
+}
+
+func (s *failTakeoverStore) Append(ctx context.Context, tx ports.Tx, ev ports.Event) error {
+	// Fail only after the original lease was released and its event appended.
+	if s.reject && ev.Type == ports.EventLockAcquired {
+		return ports.ErrLockTimeout
+	}
+	return s.Store.Append(ctx, tx, ev)
+}
+
+func TestTakeoverAtomicityAndReplay(t *testing.T) {
+	db := new(failTakeoverStore)
+	e := newEnvStore(t, core.Config{}, func(s *memory.Store) ports.Store { db.Store = s; return db })
+	ws := e.workspace(alice).Workspace.ID
+	original, err := e.svc.Acquire(ctx, alice, ws, core.LeaseRequest{Mode: "exclusive"}, "")
+	e.must(err)
+	before, err := db.Events(ctx)
+	e.must(err)
+	admin := alice
+	admin.Grants |= ports.Admin
+	replace := func(reason string) (ports.Lease, error) {
+		return e.svc.UpdateLease(ctx, admin, original.ID, "takeover", core.LeaseRequest{Reason: reason}, "recover")
+	}
+	_, err = replace("  ")
+	wantCode(t, "missing reason", err, core.CodeInvalidRequest)
+	db.reject = true
+	_, err = replace("editor unavailable")
+	wantCode(t, "interrupted takeover", err, core.CodeDBUnavailable)
+	after, err := db.Events(ctx)
+	e.must(err)
+	stillHeld, err := db.GetLease(ctx, nil, original.ID)
+	e.must(err)
+	if len(after) != len(before) || stillHeld.Status != "active" || stillHeld.Reason != "" {
+		t.Fatal("partial takeover or audit record survived rollback")
+	}
+	_, err = e.svc.UpdateLease(ctx, proof(alice, original), original.ID, "renew", core.LeaseRequest{}, "")
+	e.must(err)
+	db.reject = false
+	next, err := replace("editor unavailable")
+	e.must(err)
+	replay, err := replace("editor unavailable")
+	e.must(err)
+	if next.ID == original.ID || next.Token != original.Token+1 || replay.ID != next.ID || replay.Token != next.Token {
+		t.Fatal("takeover must bump the fence exactly once")
+	}
+	_, err = replace("different request")
+	wantCode(t, "changed reason", err, "idempotency_key_reuse")
+	after, err = db.Events(ctx)
+	e.must(err)
+	tail := after[len(before):]
+	if len(tail) != 2 || tail[0].Type != ports.EventLockReleased || tail[0].AggregateID != original.ID || tail[1].Type != ports.EventLockAcquired || tail[1].AggregateID != next.ID {
+		t.Fatal("expected one release followed by one acquisition")
+	}
+	if strings.Contains(e.logs.String(), "editor unavailable") {
+		t.Fatal("audit reason leaked into service logs")
+	}
+}
