@@ -16,6 +16,7 @@ func proof(p ports.Principal, l ports.Lease) ports.Principal {
 	p.Proof = ports.LockProof{ID: l.ID, Token: l.Token}
 	return p
 }
+
 func TestLockLifecycle(t *testing.T) {
 	e := newModuleEnv(t, core.Config{})
 	v, err := e.svc.CreateWorkspace(ctx, managerP, core.CreateWorkspaceRequest{ProjectID: projP}, "")

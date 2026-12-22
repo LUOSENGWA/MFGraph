@@ -2,6 +2,7 @@ package mysql
 
 import (
 	"context"
+
 	"github.com/LUOSENGWA/MFGraph/internal/contenthash"
 	"github.com/LUOSENGWA/MFGraph/internal/ports"
 )
@@ -21,6 +22,7 @@ func (s *Store) Fence(ctx context.Context, tx ports.Tx, ws string, _ int64) (por
 	err = q.QueryRowContext(ctx, "SELECT fencing_token,"+dbNow+" FROM workspace_fencing WHERE workspace_id=? FOR UPDATE", ws).Scan(&f.Token, &f.Now)
 	return f, wrap(err)
 }
+
 func (s *Store) BumpFence(ctx context.Context, tx ports.Tx, ws string, f ports.Fence) error {
 	q, err := s.writer(tx)
 	if err != nil {
@@ -36,6 +38,7 @@ func scanLease(row scanner) (l ports.Lease, err error) {
 	err = row.Scan(&l.ID, &l.WorkspaceID, &l.Prefix, &l.Mode, &l.Owner, &l.OwnerType, &l.OwnerUID, &l.Instance, &l.Token, &l.TTL, &l.Status, &l.Acquired, &l.Heartbeat, &l.Expires, &l.Released, &l.Reason)
 	return l, wrap(err)
 }
+
 func (s *Store) GetLease(ctx context.Context, tx ports.Tx, id string) (ports.Lease, error) {
 	q, err := s.reader(tx)
 	if err != nil {
@@ -43,6 +46,7 @@ func (s *Store) GetLease(ctx context.Context, tx ports.Tx, id string) (ports.Lea
 	}
 	return scanLease(q.QueryRowContext(ctx, "SELECT "+leaseCols+" FROM workspace_locks WHERE lock_id=?"+lockSuffix(tx), id))
 }
+
 func (s *Store) ActiveLeases(ctx context.Context, tx ports.Tx, ws string) ([]ports.Lease, error) {
 	q, err := s.reader(tx)
 	if err != nil {
@@ -63,6 +67,7 @@ func (s *Store) ActiveLeases(ctx context.Context, tx ports.Tx, ws string) ([]por
 	}
 	return out, wrap(rows.Err())
 }
+
 func (s *Store) SaveLease(ctx context.Context, tx ports.Tx, l ports.Lease, insert bool) error {
 	q, err := s.writer(tx)
 	if err != nil {
@@ -85,6 +90,7 @@ func (s *Store) SaveLease(ctx context.Context, tx ports.Tx, l ports.Lease, inser
 	}
 	return wrap(err)
 }
+
 func (s *Store) ExpiredWorkspaces(ctx context.Context, _ int64, limit int) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT DISTINCT workspace_id FROM workspace_locks WHERE status='active' AND expires_at_us<="+dbNow+" ORDER BY workspace_id LIMIT ?", limit)
 	if err != nil {

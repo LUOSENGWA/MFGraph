@@ -254,7 +254,12 @@ func (s *Service) changeLease(ctx context.Context, p ports.Principal, ws ports.W
 				if r.TTL == 0 {
 					r.TTL = int64(30 * time.Minute / time.Second)
 				}
-				result = ports.Lease{ID: s.d.IDs.NewID(), WorkspaceID: ws.ID, Prefix: r.Prefix, Mode: r.Mode, Owner: p.Ref, OwnerType: p.ActorType, OwnerUID: p.PrincipalUID, Instance: r.Instance, Reason: r.Reason, Token: f.Token + 1, TTL: r.TTL, Acquired: f.Now, Heartbeat: f.Now, Expires: f.Now + r.TTL*1000000, Status: "active"}
+				result = ports.Lease{
+					ID: s.d.IDs.NewID(), WorkspaceID: ws.ID, Prefix: r.Prefix, Mode: r.Mode,
+					Owner: p.Ref, OwnerType: p.ActorType, OwnerUID: p.PrincipalUID,
+					Instance: r.Instance, Reason: r.Reason, Token: f.Token + 1, TTL: r.TTL,
+					Acquired: f.Now, Heartbeat: f.Now, Expires: f.Now + r.TTL*1000000, Status: "active",
+				}
 				if err = s.d.Store.SaveLease(ctx, tx, result, true); err != nil {
 					return err
 				}
@@ -272,7 +277,10 @@ func (s *Service) changeLease(ctx context.Context, p ports.Principal, ws ports.W
 		if err == nil {
 			s.eventsCommitted()
 		}
-		s.d.Logger.Info("lease action", "operation", op, "workspace_id", ws.ID, "lock_id", result.ID, "mode", result.Mode, "success", err == nil)
+		// The outbox records the actor. Keep reasons in the lease row and
+		// expose only stable IDs in diagnostics, even on a failed takeover.
+		s.d.Logger.Info("lease action", "operation", op, "workspace_id", ws.ID,
+			"target_lock_id", id, "lock_id", result.ID, "mode", result.Mode, "success", err == nil)
 		return result, mapErr(err, "lock")
 	})
 }
