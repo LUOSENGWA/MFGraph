@@ -283,3 +283,48 @@ func TestVersionBoundDownloads(t *testing.T) {
 	}
 	verify(resp.Body)
 }
+
+func TestFrozenStageAssembly(t *testing.T) {
+	f := testStore(t)
+	ctx := context.Background()
+	if err := f.client.EnableVersioning(ctx, f.bucket); err != nil {
+		t.Fatal(err)
+	}
+	defer f.DeleteDirectoryVersions(ctx, "staging")
+	put := func(k string, data []byte) ports.ObjectInfo {
+		link, err := f.StageURL(ctx, k, int64(len(data)), time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, _ := http.NewRequest("PUT", link, bytes.NewReader(data))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal("signed PUT failed")
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Fatal(resp.StatusCode)
+		}
+		obj, err := f.Stat(ctx, k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return obj
+	}
+	a := put("staging/1", bytes.Repeat([]byte{'a'}, 5<<20))
+	b := put("staging/2", []byte("bc"))
+	put("staging/2", []byte("XX"))
+	dst, err := f.Assemble(ctx, "staging/result", []ports.ObjectInfo{a, b})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc, err := f.GetVersion(ctx, dst.Key, dst.VersionID, a.Size-1, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rc.Close()
+	got, err := io.ReadAll(rc)
+	if err != nil || string(got) != "abc" {
+		t.Fatal("lost source version", err)
+	}
+}

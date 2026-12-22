@@ -11,9 +11,10 @@ var ErrUnsupportedMultipart = errors.New("native multipart is unsupported")
 
 // Part is a backend part of one upload, identified by its opaque ETag.
 type Part struct {
-	Number int
-	Size   int64
-	ETag   string
+	Number            int
+	Size              int64
+	ETag              string
+	Version, Checksum string
 }
 
 // MultipartStore is implemented by object stores with native multipart
@@ -37,4 +38,16 @@ type VersionedStore interface {
 
 type DownloadSigner interface {
 	DownloadURL(context.Context, string, string, time.Duration) (string, error)
+}
+
+// StagingStore accepts independently readable, private part objects and
+// can assemble verified versions without fetching the resulting object.
+type StagingStore interface {
+	PrepareStaging(context.Context) error
+	VersionedStore
+	StageURL(context.Context, string, int64, time.Duration) (string, error)
+	// WalkStageVersions lists data versions, including noncurrent ones.
+	// The bool is true only for the current version of the part key.
+	WalkStageVersions(context.Context, string, func(ObjectInfo, bool) error) error
+	Assemble(context.Context, string, []ObjectInfo) (ObjectInfo, error)
 }

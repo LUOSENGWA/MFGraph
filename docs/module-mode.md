@@ -7,7 +7,7 @@ MFGraph is one binary with two deployment forms, chosen by `MFGRAPH_MODE`:
 | Runs as | the whole service | a module process of a host platform, behind the host's proxy |
 | Listens on | TCP or a Unix domain socket | a Unix domain socket only (a TCP address stops the start) |
 | Authentication | static bearer tokens (`MFGRAPH_AUTH_TOKENS`) | identity headers set by the host's proxy, authenticated by an internal token |
-| Authorization | the owner of a project (its creator) | the project the host admitted the request to |
+| Authorization | project ownership and actor grants | project visibility and host-issued grants |
 | Projects | `/projects` endpoints, kernel tables | owned by the host: `/projects` answers 404, MFGraph never reads a projects table |
 | Kernel migrations | run | never run (`MFGRAPH_KERNEL_MIGRATIONS=true` stops the start) |
 | Events | written to the local outbox (`outbox_events`) | the same, then forwarded to the host's outbox table |
@@ -67,7 +67,7 @@ The two names of one setting (`MFGRAPH_DSN` and `MFGRAPH_DB_DSN`,
 `MFGRAPH_API_PREFIX`, `MODULE_SOCKET` and `MFGRAPH_HTTP_ADDR`) may both be
 set only to the same value; otherwise the process does not start. The
 other settings (upload and body limits, logging, timeouts) are those of
-[deployment](deployment.md); `MFGRAPH_MAX_UPLOAD_BYTES` defaults to 1 GiB.
+[deployment](deployment.md); `MFGRAPH_MAX_UPLOAD_BYTES` defaults to 10 GiB.
 `MFGRAPH_AUTH_TOKENS` is ignored in module mode, with a warning.
 
 A module process refuses to start, with a message that names the setting
@@ -91,8 +91,10 @@ request needs:
 | `<prefix>Actor` | an [actor reference](api.md#actor-references): valid UTF-8, at most 255 bytes, no control characters |
 | `<prefix>Actor-Type` | `[a-z0-9_-]{1,16}`, for example `human` or `worker` |
 | `<prefix>Project` | a ULID: the project the host admitted the request to |
+| `<prefix>MFGraph-Capabilities` | required for business requests, see [the 0.1.1 contract](#upgrade-contract-for-011) |
 
-Optional: `<prefix>On-Behalf-Of` (an actor reference) and
+The optional `<prefix>MFGraph-Quota-Bytes` sets a workspace limit in bytes.
+Other optional headers include `<prefix>On-Behalf-Of` (an actor reference) and
 `<prefix>On-Behalf-Of-Type` (an actor type; it needs `On-Behalf-Of`, which
 alone has no type), recorded with the snapshots the request creates;
 `<prefix>Team`, `<prefix>Token-Jti`, `<prefix>Issued-At` and
@@ -112,9 +114,8 @@ info level, as in standalone mode.
 
 ## Authorization
 
-In 0.1.0, the host decides whether a caller may read or write a project
-before forwarding the request. The module checks that each resource belongs
-to the request's project. Requests for a workspace, branch, snapshot or file
+The host admits each request to a project and issues the caller's grants.
+The module checks project visibility before checking the required grant. Requests for a workspace, branch, snapshot or file
 in another project return `404 not_found`, just like requests for unknown IDs.
 For `POST /workspaces`, `project_id` must match `<prefix>Project` or the
 module returns 404. The host is responsible for checking that the project
@@ -129,8 +130,9 @@ with the same type: the same reference with another type gets
 ### Upgrade contract for 0.1.1
 
 The host must strip client-supplied trusted headers and add the following
-claims **before** switching to a module that enforces this contract. Until
-enforcement ships, keep the 0.1.0 host admission checks in place.
+claims **before** deploying 0.1.1. This build enforces grants on business
+routes. Keep host admission checks in place. Run the new `migrate` command
+to backfill workspace usage before accepting writes.
 
 | Input or condition | Required result |
 |---|---|
@@ -143,12 +145,18 @@ enforcement ships, keep the 0.1.0 host admission checks in place.
 
 ## Uploads
 
-`PUT {prefix}/objects/{workspace_id}` is the upload of
-`PUT {prefix}/workspaces/{workspace_id}/objects` under a path that starts
-with `/objects/`, so that a proxy can give uploads larger body and time
-limits by path prefix (for example 1 GiB and 600 s for `{prefix}/objects/`
-and `{prefix}/uploads/`, and its default elsewhere). Uploads in parts will be
-added below `{prefix}/uploads/`.
+Set 10 GiB (10737418240 bytes) and 3600 seconds on the host proxy for
+`{prefix}/objects/` and `{prefix}/uploads/`. Use `PUT {prefix}/objects/{workspace_id}`
+for large whole files. Relay parts use `PUT {prefix}/uploads/{upload_id}/parts`.
+The proxy's default 8 MiB limit still applies to session creation at
+`POST {prefix}/workspaces/{workspace_id}/uploads` and to the legacy
+`PUT {prefix}/workspaces/{workspace_id}/objects` path.
+
+Session operations require `write` and are scoped to the initiating actor
+and type. Workspace usage requires `read`. Reserve at creation, charge each
+unique digest once on completion, and release unused reservations on
+cancellation or expiry. See the [upload API](api.md#upload) for retries,
+URL renewal and progress verification.
 
 ## Events
 

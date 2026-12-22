@@ -32,7 +32,12 @@ described in [module mode](module-mode.md) with its variables (`MODULE_ID`, `MOD
 | `MFGRAPH_KERNEL_MIGRATIONS` | `true` | include the kernel tables (`projects`, `principals`); standalone deployments only |
 | `MFGRAPH_STORAGE_ROOT` (alias `MFGRAPH_DATA_DIR`) | — | root directory of the POSIX blob store; required with a database (the server refuses to start without it) |
 | `MFGRAPH_TENANT_ID` | `00000000000000000000000000` | tenant of a standalone deployment (a ULID) |
-| `MFGRAPH_MAX_UPLOAD_BYTES` | `1073741824` (1 GiB) | largest upload (1 byte to 5 TiB) |
+| `MFGRAPH_MAX_UPLOAD_BYTES` | `10737418240` (10 GiB) | Largest whole upload or declared session size, from 1 byte to 5 TiB |
+| `MFGRAPH_UPLOAD_TIMEOUT` | `1h` | Upload body deadline, at least 1 second |
+| `MFGRAPH_UPLOAD_SESSION_TTL` | `24h` | Lifetime of new sessions, at least 1 second |
+| `MFGRAPH_UPLOAD_CONCURRENCY` | `8` | Concurrent transfers, progress verification and completions per process, from 1 to 1024 |
+| `MFGRAPH_TREE_CONCURRENCY` | `8` | Concurrent tree operations per process, from 1 to 1024 |
+| `MFGRAPH_ACTOR_GRANTS` | `{}` | Standalone JSON map of actor references to grants, e.g. `{"alice":"read,write"}`. Unlisted actors default to read and write. Grant admin explicitly |
 | `MFGRAPH_MAX_JSON_BODY_BYTES` | `16777216` (16 MiB) | largest body of any other request (1 KiB to 1 GiB); larger bodies get `413 request_too_large` and are not read beyond the limit. It also bounds a commit request |
 | `MFGRAPH_MAX_COMMIT_CHANGES` | `10000` | most changes per commit |
 | `MFGRAPH_AUTH_TOKENS` | — | static bearer tokens: `token=ACTOR_REF[,token=ACTOR_REF...]` (tokens of at least 16 characters) |
@@ -77,7 +82,7 @@ The path rules depend on Unicode tables, and the [content format](spec/content-f
 
 ## Minimal compose (conceptual)
 
-The S3 settings belong to a later slice; M1.0a stores objects on a POSIX file system (`MFGRAPH_STORAGE_ROOT`).
+POSIX is the default. For S3 backend selection and versioning see [storage](storage.md).
 
 ```yaml
 services:
@@ -131,18 +136,18 @@ ramp traffic
 contract migration in next release
 ```
 
-N-1 API compatibility; prefer old binary + new schema over restore.
+Before upgrading to 0.1.1, stop old writers and back up the database and
+objects. Run `mfgraph-server migrate` with the new binary and let it finish
+before accepting writes. Run it even on an up-to-date schema. It backfills
+each workspace's usage once per unique file digest and can resume after an
+interruption. `MFGRAPH_MIGRATE_ON_START=true` runs the same step at startup.
+For modules, also update the [host forwarding rules](module-mode.md#upgrade-contract-for-011)
+before deploying.
 
-Migrations only add tables, nullable columns and indexes, so the previous binary keeps working on the new schema.
-
-- **Upgrade: migrate first.** Run `mfgraph-server migrate` with the new binary before starting it (or start it with
-  `MFGRAPH_MIGRATE_ON_START=true`): the M1.0a module release adds `0009_actor_types` (nullable actor type columns),
-  which the new binary reads. A binary whose embedded migrations are not all applied starts, logs an ERROR, and
-  `/readyz` answers 503 `db_unavailable` with `details.reason` `schema_behind` and the missing migrations in
-  `details.missing`, because its requests could fail.
-- **Rollback: no automatic migration.** The previous binary runs on the new schema only with
-  `MFGRAPH_MIGRATE_ON_START=false` (the default): its migration runner refuses a schema that records a migration it
-  does not know (`applied migration missing from source`), so with `true` it does not start.
+For rollback, use `MFGRAPH_MIGRATE_ON_START=false` and restrict the old
+binary to read-only access to compatible legacy data. It cannot interpret
+the new migrations, layouts or usage accounting. Restore matching database
+and object backups before resuming writes on the old binary.
 
 ## Backup
 

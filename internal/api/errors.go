@@ -42,6 +42,7 @@ var codeStatus = map[string]int{
 	CodeInvalidRequest:      http.StatusBadRequest,
 	CodeUnauthenticated:     http.StatusUnauthorized,
 	CodeForbidden:           http.StatusForbidden,
+	"capability_denied":     http.StatusForbidden,
 	CodeNotFound:            http.StatusNotFound,
 	CodeConflict:            http.StatusConflict,
 	CodeIdempotencyKeyReuse: http.StatusConflict,
@@ -152,6 +153,9 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	if len(ae.Details) > 0 {
 		d := ae.Details
 		body.Details = &d
+	}
+	if status == http.StatusRequestTimeout {
+		w.Header().Set("Connection", "close")
 	}
 	if status == http.StatusUnauthorized && !ae.noChallenge {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="mfgraph"`)

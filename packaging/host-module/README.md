@@ -139,11 +139,17 @@ kernel's), and running it again skips what is applied.
   `MFGRAPH_DSN`, whose account then needs that INSERT), and an mfgraph
   account with all privileges on the `mfgraph` schema (`MFGRAPH_DSN`, also
   used by `migrate`);
-- the proxy limits: 1 GiB and 600 s for `/internal/v1/mfgraph/objects/` and
-  `/internal/v1/mfgraph/uploads/`; the default 8 MiB elsewhere, including
-  the older upload path `/internal/v1/mfgraph/workspaces/{id}/objects`;
-- the identity headers on every forwarded request: `X-Atf-Internal-Token`,
-  `X-Atf-Actor`, `X-Atf-Actor-Type`, `X-Atf-Project` (required),
+- proxy limits of 10 GiB and 3600 s for `/internal/v1/mfgraph/objects/` and
+  `/internal/v1/mfgraph/uploads/`. The default 8 MiB applies elsewhere, including
+  `/internal/v1/mfgraph/workspaces/{id}/uploads` for session creation and
+  `/internal/v1/mfgraph/workspaces/{id}/objects` for legacy uploads.
+- before deploying 0.1.1, strip client-supplied trusted headers and inject
+  `X-Atf-Internal-Token`, `X-Atf-Actor`, `X-Atf-Actor-Type`, `X-Atf-Project`
+  and `X-Atf-MFGraph-Capabilities` on every business request. Send a single
+  list of distinct grants such as `read,write`. Set `X-Atf-MFGraph-Quota-Bytes`
+  for a limited workspace. Zero means zero bytes. Omit it for unlimited
+  workspaces only. If lookup fails, return 503 before forwarding.
+- other optional headers include
   `X-Atf-On-Behalf-Of`, `X-Atf-On-Behalf-Of-Type`, `X-Atf-Team`,
   `X-Atf-Request-Id`, `X-Atf-Trace-Id`, `X-Atf-Token-Jti`, `X-Atf-Issued-At`,
   `X-Atf-Audience` (optional; see [Module mode](../../docs/module-mode.md)).
@@ -231,7 +237,10 @@ overridden. `TENANT` defaults to the platform's tenant
 `01M7MT9K23WZC95EECHGDBSYH7`; `PROJECT` and `OTHER_PROJECT` are new ULIDs
 for every run (never the tenant). `PREPARE_DB=1` creates the two schemas
 and the host table when they are missing (MFGraph's CI and local runs).
-`BIG_UPLOAD=1` (off by default, and in MFGraph's CI) uploads 1 GiB of
+The M1.0a regression script sets `MFGRAPH_MAX_UPLOAD_BYTES=1073741824`
+only for its test process. The 0.1.1 default is 10 GiB. The script uses
+the local socket and cannot certify the host proxy. With `BIG_UPLOAD=1`
+(off by default) the script uploads 1 GiB of
 random data straight to the module, which must answer within 600 s with the
 right hash, and then one byte more, which must be refused with 413; it
 needs about 2 GiB of free space. The migration runs with `MFGRAPH_DSN` as

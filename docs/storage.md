@@ -32,6 +32,17 @@ tree nodes. Larger streams use a private temporary object, or a local
 scratch file on single-PUT backends. An interrupted stream fails before
 publication. The 64 KiB buffer is independent of the small-file pack threshold.
 
+Direct uploads require versioning and presigning. The service needs
+`s3:ListBucketVersions` on the bucket plus `s3:GetObjectVersion` and
+`s3:DeleteObjectVersion` for private staging objects. Keep these permissions
+server-side. Each signed PUT targets one part for at most 15 minutes.
+Progress follows the current version even when a replacement has the same
+ETag. Once completion freezes the manifest, assembly uses the pinned
+versions. If a pinned version is permanently removed, poll for missing
+parts and upload them again. Retain versions used by active sessions.
+Completion, cancellation and expiry trigger cleanup. A background worker
+retries unfinished cleanup.
+
 Keep recorded versions available while referenced. When a commit packs a
 staged file, it reads the recorded version even if a delete marker hides
 the current key. Download links for whole files last at most 15 minutes.
@@ -106,7 +117,7 @@ Tree nodes go through the tree store (`internal/treestore`), which keeps the zst
   tree/<hh>/<sha256>.json.zst       # tree nodes: zstd of the canonical bytes (frozen)
   chunks/<sha256>                   # SHA-256 of one fixed chunk
   packs/<sha256>.pack               # SHA-256 of the uncompressed pack
-  uploads/<upload_id>/              # later slice
+  uploads/<upload_id>/              # private session parts
   derived/<source_hash>/<kind>/
   trash/<yyyy>/<mm>/
 ```

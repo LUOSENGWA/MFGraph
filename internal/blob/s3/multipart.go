@@ -109,3 +109,59 @@ func (s *Store) AbortMultipart(ctx context.Context, key, id string) error {
 	}
 	return storageErr(err)
 }
+
+func (s *Store) StageURL(ctx context.Context, key string, size int64, ttl time.Duration) (string, error) {
+	if ttl < time.Second || ttl > 15*time.Minute || size < 1 || size > 5<<30 {
+		return "", ports.ErrInvalidRange
+	}
+	h := http.Header{"Content-Length": []string{strconv.FormatInt(size, 10)}}
+	u, err := s.client.PresignHeader(ctx, http.MethodPut, s.bucket, key, ttl, nil, h)
+	if err != nil {
+		return "", ports.ErrStorageUnavailable
+	}
+	return u.String(), nil
+}
+
+func (s *Store) Assemble(ctx context.Context, key string, parts []ports.ObjectInfo) (ports.ObjectInfo, error) {
+	if len(parts) == 0 || len(parts) > 10000 {
+		return ports.ObjectInfo{}, ports.ErrInvalidRange
+	}
+	var total int64
+	src := make([]minio.CopySrcOptions, len(parts))
+	for i, p := range parts {
+		if p.VersionID == "" || p.VersionID == "null" || p.Size > 5<<30 || p.Size < 1 || i < len(parts)-1 && p.Size < 5<<20 {
+			return ports.ObjectInfo{}, ports.ErrInvalidRange
+		}
+		total += p.Size
+		src[i] = minio.CopySrcOptions{Bucket: s.bucket, Object: p.Key, VersionID: p.VersionID}
+	}
+	existing := ports.ObjectInfo{Key: key, Size: total}
+	if ok, err := s.intact(ctx, &existing); ok || err != nil {
+		return existing, err
+	}
+	dst := minio.CopyDestOptions{Bucket: s.bucket, Object: key}
+	var info minio.UploadInfo
+	var err error
+	if len(parts) == 1 {
+		info, err = s.client.Client.CopyObject(ctx, dst, src[0])
+	} else {
+		info, err = s.client.ComposeObject(ctx, dst, src...)
+	}
+	if err != nil {
+		return ports.ObjectInfo{}, storageErr(err)
+	}
+	obj, err := s.StatVersion(ctx, key, info.VersionID)
+	if err == nil && obj.Size != total {
+		return obj, ports.ErrSizeMismatch
+	}
+	return obj, err
+}
+
+// PrepareStaging supports clients that begin uploading before a readiness
+// probe. A successful single PUT says nothing about multipart support.
+func (s *Store) PrepareStaging(ctx context.Context) error {
+	if s.checked.Load() {
+		return nil
+	}
+	return s.Check(ctx)
+}

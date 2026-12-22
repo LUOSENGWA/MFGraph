@@ -26,6 +26,13 @@
 仍有引用的版本必须保留。提交时打包暂存文件会读取已登记的对象版本，即使当前键被删除标记遮住也能读取。
 整文件的下载签名最长有效期为 15 分钟。POSIX、pack 和多段文件通过授权代理读取。
 
+直传要求在私有暂存前缀启用版本管理及预签名。存储账号需能列举桶内对象版本
+（`s3:ListBucketVersions`），读取和清理指定版本（`s3:GetObjectVersion`、
+`s3:DeleteObjectVersion`）。这些权限只授予服务端。每个上传地址仅允许向指定
+分片写入，最长有效 15 分钟。冻结清单前使用最新版本，即使替换后的 ETag 相同。
+冻结后继续使用已固定的版本。若该版本被永久删除，客户端可查询进度并重传缺片。
+保留活跃会话引用的版本。完成、取消和过期都会触发清理，后台任务重试未完成的清理。
+
 在隔离环境中启动
 `deploy/compose.storage-test.yml` 的一个测试服务和开发用 MySQL，然后运行
 `make test-s3`。测试自动创建和清理临时桶。
@@ -88,7 +95,7 @@ Capabilities
   tree/<hh>/<sha256>.json.zst       # 树节点：规范字节的 zstd 压缩（已冻结）
   chunks/<sha256>                   # 单个固定分片的 SHA-256
   packs/<sha256>.pack               # 未压缩 pack 的 SHA-256
-  uploads/<upload_id>/              # 后续切片
+  uploads/<upload_id>/              # 会话私有分片
   derived/<source_hash>/<kind>/
   trash/<yyyy>/<mm>/
 ```

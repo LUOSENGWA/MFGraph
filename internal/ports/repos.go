@@ -263,6 +263,7 @@ type Store interface {
 	WorkspaceRepo
 	BranchRepo
 	UsageRepo
+	UploadRepo
 	SnapshotRepo
 	BlobRepo
 	ExtentRepo
