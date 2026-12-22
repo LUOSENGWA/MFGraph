@@ -273,6 +273,9 @@ func TestEveryOperationAnswers503WithoutDatabase(t *testing.T) {
 	}
 	for _, c := range cases {
 		hdr := map[string]string{"Authorization": "Bearer " + token, "Idempotency-Key": "k-1"}
+		if c.op == "releaseLock" {
+			hdr["X-MFGraph-Fencing-Token"] = "1"
+		}
 		if c.ctype != "" {
 			hdr["Content-Type"] = c.ctype
 		}

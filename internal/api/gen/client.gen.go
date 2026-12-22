@@ -92,16 +92,20 @@ type ClientInterface interface {
 
 	// ReleaseLock Release a lease
 	//
+	// Send the owner token in the header. Releasing the same lease again with
+	// the same credentials succeeds without a second event.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, stale_fencing, lock_expired.
 	//
 	// Corresponds with DELETE /api/v1/locks/{lock_id} (the `ReleaseLock` operationId).
 	ReleaseLock(ctx context.Context, lockId LockId, params *ReleaseLockParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// BreakLockWithBody Force release with an audit reason
 	//
+	// Requires admin and a nonblank audit reason. Revokes the existing lease.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, stale_fencing, lock_expired, conflict,
+	// idempotency_key_reuse, request_too_large.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -110,8 +114,10 @@ type ClientInterface interface {
 
 	// BreakLock Force release with an audit reason
 	//
+	// Requires admin and a nonblank audit reason. Revokes the existing lease.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, stale_fencing, lock_expired, conflict,
+	// idempotency_key_reuse, request_too_large.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -120,8 +126,11 @@ type ClientInterface interface {
 
 	// RenewLockWithBody Renew an existing lease
 	//
+	// Supply the current token in the header or body. If both are present they
+	// must agree. Renewal keeps the token and defaults to the previous TTL.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, stale_fencing, lock_expired, conflict,
+	// idempotency_key_reuse, request_too_large.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -130,8 +139,11 @@ type ClientInterface interface {
 
 	// RenewLock Renew an existing lease
 	//
+	// Supply the current token in the header or body. If both are present they
+	// must agree. Renewal keeps the token and defaults to the previous TTL.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, stale_fencing, lock_expired, conflict,
+	// idempotency_key_reuse, request_too_large.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -140,8 +152,11 @@ type ClientInterface interface {
 
 	// TakeoverLockWithBody Replace a lease and invalidate the old credential
 	//
+	// Requires admin and a nonblank audit reason. The replacement keeps the
+	// prefix and mode and receives a new ID and fencing token.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, stale_fencing, lock_conflict, lock_expired,
+	// conflict, idempotency_key_reuse, request_too_large.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -150,8 +165,11 @@ type ClientInterface interface {
 
 	// TakeoverLock Replace a lease and invalidate the old credential
 	//
+	// Requires admin and a nonblank audit reason. The replacement keeps the
+	// prefix and mode and receives a new ID and fencing token.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, stale_fencing, lock_conflict, lock_expired,
+	// conflict, idempotency_key_reuse, request_too_large.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -279,7 +297,9 @@ type ClientInterface interface {
 	// `{snapshot_id}` nor in the head) is refused with `invalid_request`
 	// and `details.reason` = `no_changes`.
 	//
-	// Errors: `invalid_request` (400, 415), `unauthenticated` (401),
+	// Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+	// rate_limited (429), db_unavailable (503), storage_unavailable (503),
+	// `invalid_request` (400, 415), `unauthenticated` (401),
 	// `forbidden` (403), `not_found` (404, snapshot or branch),
 	// `request_too_large` (413), `conflict` (409,
 	// generation mismatch with `details.current_generation`; or
@@ -308,7 +328,9 @@ type ClientInterface interface {
 	// `{snapshot_id}` nor in the head) is refused with `invalid_request`
 	// and `details.reason` = `no_changes`.
 	//
-	// Errors: `invalid_request` (400, 415), `unauthenticated` (401),
+	// Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+	// rate_limited (429), db_unavailable (503), storage_unavailable (503),
+	// `invalid_request` (400, 415), `unauthenticated` (401),
 	// `forbidden` (403), `not_found` (404, snapshot or branch),
 	// `request_too_large` (413), `conflict` (409,
 	// generation mismatch with `details.current_generation`; or
@@ -365,7 +387,8 @@ type ClientInterface interface {
 	// the original receipt. A different manifest for a completed session
 	// returns 409. If the whole-file digest fails, correct parts and retry.
 	// Completion settles the reservation without moving a branch.
-	// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+	// Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+	// invalid_request, conflict, upload_expired, idempotency_key_reuse,
 	// quota_exceeded, request_too_large, rate_limited, unauthenticated, capability_denied,
 	// not_found, db_unavailable, storage_unavailable.
 	//
@@ -380,7 +403,8 @@ type ClientInterface interface {
 	// the original receipt. A different manifest for a completed session
 	// returns 409. If the whole-file digest fails, correct parts and retry.
 	// Completion settles the reservation without moving a branch.
-	// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+	// Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+	// invalid_request, conflict, upload_expired, idempotency_key_reuse,
 	// quota_exceeded, request_too_large, rate_limited, unauthenticated, capability_denied,
 	// not_found, db_unavailable, storage_unavailable.
 	//
@@ -475,8 +499,11 @@ type ClientInterface interface {
 
 	// CreateBranchWithBody Create a branch from a workspace snapshot
 	//
+	// Start at from_snapshot_id or the current workspace main head. Branch names
+	// are unique after Unicode case folding within their scope.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, conflict, invalid_path, idempotency_key_reuse,
+	// request_too_large.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -485,8 +512,11 @@ type ClientInterface interface {
 
 	// CreateBranch Create a branch from a workspace snapshot
 	//
+	// Start at from_snapshot_id or the current workspace main head. Branch names
+	// are unique after Unicode case folding within their scope.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, conflict, invalid_path, idempotency_key_reuse,
+	// request_too_large.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -495,13 +525,15 @@ type ClientInterface interface {
 
 	// DeleteBranch Archive a non-main branch
 	//
+	// Archive a branch without removing its history. Workspace main is protected.
+	// Archive a workstream as a whole to retire its main branch.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, conflict.
 	//
 	// Corresponds with DELETE /api/v1/workspaces/{workspace_id}/branches/{branch_id} (the `DeleteBranch` operationId).
 	DeleteBranch(ctx context.Context, workspaceId WorkspaceId, branchId BranchId, params *DeleteBranchParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// CreateCommitWithBody Commit changes to a branch (the only way to create a snapshot)
+	// CreateCommitWithBody Commit file changes and advance a branch
 	//
 	// Applies `changes` to the head of `branch_id` and creates a snapshot.
 	// In one database transaction the server inserts the snapshot and its
@@ -531,7 +563,9 @@ type ClientInterface interface {
 	// * Changes that leave the tree as it is are refused
 	//   (`invalid_request` with `details.reason` = `no_changes`).
 	//
-	// Errors: `invalid_request` (400, 415), `unauthenticated` (401),
+	// Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+	// rate_limited (429), db_unavailable (503), storage_unavailable (503),
+	// `invalid_request` (400, 415), `unauthenticated` (401),
 	// `forbidden` (403), `not_found` (404, workspace or branch),
 	// `request_too_large` (413), `conflict` (409:
 	// `expected_generation` is not the current generation, with
@@ -550,7 +584,7 @@ type ClientInterface interface {
 	// Corresponds with POST /api/v1/workspaces/{workspace_id}/commits (the `CreateCommit` operationId).
 	CreateCommitWithBody(ctx context.Context, workspaceId WorkspaceId, params *CreateCommitParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// CreateCommit Commit changes to a branch (the only way to create a snapshot)
+	// CreateCommit Commit file changes and advance a branch
 	//
 	// Applies `changes` to the head of `branch_id` and creates a snapshot.
 	// In one database transaction the server inserts the snapshot and its
@@ -580,7 +614,9 @@ type ClientInterface interface {
 	// * Changes that leave the tree as it is are refused
 	//   (`invalid_request` with `details.reason` = `no_changes`).
 	//
-	// Errors: `invalid_request` (400, 415), `unauthenticated` (401),
+	// Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+	// rate_limited (429), db_unavailable (503), storage_unavailable (503),
+	// `invalid_request` (400, 415), `unauthenticated` (401),
 	// `forbidden` (403), `not_found` (404, workspace or branch),
 	// `request_too_large` (413), `conflict` (409:
 	// `expected_generation` is not the current generation, with
@@ -601,16 +637,20 @@ type ClientInterface interface {
 
 	// ListLocks List active leases without credentials
 	//
+	// Filter active leases by overlapping path_prefix. No fencing tokens are returned.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, invalid_path.
 	//
 	// Corresponds with GET /api/v1/workspaces/{workspace_id}/locks (the `ListLocks` operationId).
 	ListLocks(ctx context.Context, workspaceId WorkspaceId, params *ListLocksParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// AcquireLockWithBody Acquire a workspace lease
 	//
+	// Use shared or exclusive and an explicit path_prefix. The empty string
+	// locks the workspace. Leases span branches and default to 1800 seconds.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, lock_conflict, invalid_path, conflict,
+	// idempotency_key_reuse, request_too_large.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -619,8 +659,11 @@ type ClientInterface interface {
 
 	// AcquireLock Acquire a workspace lease
 	//
+	// Use shared or exclusive and an explicit path_prefix. The empty string
+	// locks the workspace. Leases span branches and default to 1800 seconds.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, lock_conflict, invalid_path, conflict,
+	// idempotency_key_reuse, request_too_large.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -656,8 +699,13 @@ type ClientInterface interface {
 
 	// CreateSnapshotWithBody Import a verified root manifest or checkpoint a branch
 	//
+	// Verify root_manifest.files or checkpoint a populated branch. Set move_branch
+	// and expected_generation to advance its head. The current head must be the
+	// first parent when moving a nonempty branch. Omit parent_ids to inherit it.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, conflict, invalid_path, blob_missing,
+	// lock_conflict, stale_fencing, lock_expired, idempotency_key_reuse,
+	// request_too_large, storage_unavailable.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -666,8 +714,13 @@ type ClientInterface interface {
 
 	// CreateSnapshot Import a verified root manifest or checkpoint a branch
 	//
+	// Verify root_manifest.files or checkpoint a populated branch. Set move_branch
+	// and expected_generation to advance its head. The current head must be the
+	// first parent when moving a nonempty branch. Omit parent_ids to inherit it.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, conflict, invalid_path, blob_missing,
+	// lock_conflict, stale_fencing, lock_expired, idempotency_key_reuse,
+	// request_too_large, storage_unavailable.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -731,16 +784,19 @@ type ClientInterface interface {
 
 	// ListWorkstreams List workspace workstreams
 	//
+	// Page through the workstreams of one visible workspace.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited.
 	//
 	// Corresponds with GET /api/v1/workspaces/{workspace_id}/workstreams (the `ListWorkstreams` operationId).
 	ListWorkstreams(ctx context.Context, workspaceId WorkspaceId, params *ListWorkstreamsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateWorkstreamWithBody Create a workstream and its default branch
 	//
+	// Create the workstream and its workstreams/<id>/main branch together.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, conflict, idempotency_key_reuse,
+	// request_too_large.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -749,8 +805,10 @@ type ClientInterface interface {
 
 	// CreateWorkstream Create a workstream and its default branch
 	//
+	// Create the workstream and its workstreams/<id>/main branch together.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, conflict, idempotency_key_reuse,
+	// request_too_large.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -759,8 +817,9 @@ type ClientInterface interface {
 
 	// ArchiveWorkstream Archive a workstream and all its branches
 	//
+	// Archive all branches of the workstream and keep their snapshots readable.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, conflict, idempotency_key_reuse.
 	//
 	// Corresponds with POST /api/v1/workstreams/{workstream_id}/archive (the `ArchiveWorkstream` operationId).
 	ArchiveWorkstream(ctx context.Context, workstreamId WorkstreamId, params *ArchiveWorkstreamParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -787,8 +846,10 @@ type ClientInterface interface {
 
 // ReleaseLock Release a lease
 //
+// Send the owner token in the header. Releasing the same lease again with
+// the same credentials succeeds without a second event.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, stale_fencing, lock_expired.
 //
 // Corresponds with DELETE /api/v1/locks/{lock_id} (the `ReleaseLock` operationId).
 func (c *Client) ReleaseLock(ctx context.Context, lockId LockId, params *ReleaseLockParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -805,8 +866,10 @@ func (c *Client) ReleaseLock(ctx context.Context, lockId LockId, params *Release
 
 // BreakLockWithBody Force release with an audit reason
 //
+// Requires admin and a nonblank audit reason. Revokes the existing lease.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, stale_fencing, lock_expired, conflict,
+// idempotency_key_reuse, request_too_large.
 //
 // Takes any type of body and a specified content type.
 //
@@ -825,8 +888,10 @@ func (c *Client) BreakLockWithBody(ctx context.Context, lockId LockId, params *B
 
 // BreakLock Force release with an audit reason
 //
+// Requires admin and a nonblank audit reason. Revokes the existing lease.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, stale_fencing, lock_expired, conflict,
+// idempotency_key_reuse, request_too_large.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -845,8 +910,11 @@ func (c *Client) BreakLock(ctx context.Context, lockId LockId, params *BreakLock
 
 // RenewLockWithBody Renew an existing lease
 //
+// Supply the current token in the header or body. If both are present they
+// must agree. Renewal keeps the token and defaults to the previous TTL.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, stale_fencing, lock_expired, conflict,
+// idempotency_key_reuse, request_too_large.
 //
 // Takes any type of body and a specified content type.
 //
@@ -865,8 +933,11 @@ func (c *Client) RenewLockWithBody(ctx context.Context, lockId LockId, params *R
 
 // RenewLock Renew an existing lease
 //
+// Supply the current token in the header or body. If both are present they
+// must agree. Renewal keeps the token and defaults to the previous TTL.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, stale_fencing, lock_expired, conflict,
+// idempotency_key_reuse, request_too_large.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -885,8 +956,11 @@ func (c *Client) RenewLock(ctx context.Context, lockId LockId, params *RenewLock
 
 // TakeoverLockWithBody Replace a lease and invalidate the old credential
 //
+// Requires admin and a nonblank audit reason. The replacement keeps the
+// prefix and mode and receives a new ID and fencing token.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, stale_fencing, lock_conflict, lock_expired,
+// conflict, idempotency_key_reuse, request_too_large.
 //
 // Takes any type of body and a specified content type.
 //
@@ -905,8 +979,11 @@ func (c *Client) TakeoverLockWithBody(ctx context.Context, lockId LockId, params
 
 // TakeoverLock Replace a lease and invalidate the old credential
 //
+// Requires admin and a nonblank audit reason. The replacement keeps the
+// prefix and mode and receives a new ID and fencing token.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, stale_fencing, lock_conflict, lock_expired,
+// conflict, idempotency_key_reuse, request_too_large.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -1114,7 +1191,9 @@ func (c *Client) GetSnapshotFile(ctx context.Context, snapshotId SnapshotId, par
 // `{snapshot_id}` nor in the head) is refused with `invalid_request`
 // and `details.reason` = `no_changes`.
 //
-// Errors: `invalid_request` (400, 415), `unauthenticated` (401),
+// Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+// rate_limited (429), db_unavailable (503), storage_unavailable (503),
+// `invalid_request` (400, 415), `unauthenticated` (401),
 // `forbidden` (403), `not_found` (404, snapshot or branch),
 // `request_too_large` (413), `conflict` (409,
 // generation mismatch with `details.current_generation`; or
@@ -1153,7 +1232,9 @@ func (c *Client) RestoreSnapshotWithBody(ctx context.Context, snapshotId Snapsho
 // `{snapshot_id}` nor in the head) is refused with `invalid_request`
 // and `details.reason` = `no_changes`.
 //
-// Errors: `invalid_request` (400, 415), `unauthenticated` (401),
+// Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+// rate_limited (429), db_unavailable (503), storage_unavailable (503),
+// `invalid_request` (400, 415), `unauthenticated` (401),
 // `forbidden` (403), `not_found` (404, snapshot or branch),
 // `request_too_large` (413), `conflict` (409,
 // generation mismatch with `details.current_generation`; or
@@ -1250,7 +1331,8 @@ func (c *Client) GetUpload(ctx context.Context, uploadId UploadId, params *GetUp
 // the original receipt. A different manifest for a completed session
 // returns 409. If the whole-file digest fails, correct parts and retry.
 // Completion settles the reservation without moving a branch.
-// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+// Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+// invalid_request, conflict, upload_expired, idempotency_key_reuse,
 // quota_exceeded, request_too_large, rate_limited, unauthenticated, capability_denied,
 // not_found, db_unavailable, storage_unavailable.
 //
@@ -1275,7 +1357,8 @@ func (c *Client) CompleteUploadWithBody(ctx context.Context, uploadId UploadId, 
 // the original receipt. A different manifest for a completed session
 // returns 409. If the whole-file digest fails, correct parts and retry.
 // Completion settles the reservation without moving a branch.
-// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+// Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+// invalid_request, conflict, upload_expired, idempotency_key_reuse,
 // quota_exceeded, request_too_large, rate_limited, unauthenticated, capability_denied,
 // not_found, db_unavailable, storage_unavailable.
 //
@@ -1450,8 +1533,11 @@ func (c *Client) ListBranches(ctx context.Context, workspaceId WorkspaceId, para
 
 // CreateBranchWithBody Create a branch from a workspace snapshot
 //
+// Start at from_snapshot_id or the current workspace main head. Branch names
+// are unique after Unicode case folding within their scope.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, conflict, invalid_path, idempotency_key_reuse,
+// request_too_large.
 //
 // Takes any type of body and a specified content type.
 //
@@ -1470,8 +1556,11 @@ func (c *Client) CreateBranchWithBody(ctx context.Context, workspaceId Workspace
 
 // CreateBranch Create a branch from a workspace snapshot
 //
+// Start at from_snapshot_id or the current workspace main head. Branch names
+// are unique after Unicode case folding within their scope.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, conflict, invalid_path, idempotency_key_reuse,
+// request_too_large.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -1490,8 +1579,10 @@ func (c *Client) CreateBranch(ctx context.Context, workspaceId WorkspaceId, para
 
 // DeleteBranch Archive a non-main branch
 //
+// Archive a branch without removing its history. Workspace main is protected.
+// Archive a workstream as a whole to retire its main branch.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, conflict.
 //
 // Corresponds with DELETE /api/v1/workspaces/{workspace_id}/branches/{branch_id} (the `DeleteBranch` operationId).
 func (c *Client) DeleteBranch(ctx context.Context, workspaceId WorkspaceId, branchId BranchId, params *DeleteBranchParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1506,7 +1597,7 @@ func (c *Client) DeleteBranch(ctx context.Context, workspaceId WorkspaceId, bran
 	return c.Client.Do(req)
 }
 
-// CreateCommitWithBody Commit changes to a branch (the only way to create a snapshot)
+// CreateCommitWithBody Commit file changes and advance a branch
 //
 // Applies `changes` to the head of `branch_id` and creates a snapshot.
 // In one database transaction the server inserts the snapshot and its
@@ -1536,7 +1627,9 @@ func (c *Client) DeleteBranch(ctx context.Context, workspaceId WorkspaceId, bran
 //   - Changes that leave the tree as it is are refused
 //     (`invalid_request` with `details.reason` = `no_changes`).
 //
-// Errors: `invalid_request` (400, 415), `unauthenticated` (401),
+// Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+// rate_limited (429), db_unavailable (503), storage_unavailable (503),
+// `invalid_request` (400, 415), `unauthenticated` (401),
 // `forbidden` (403), `not_found` (404, workspace or branch),
 // `request_too_large` (413), `conflict` (409:
 // `expected_generation` is not the current generation, with
@@ -1565,7 +1658,7 @@ func (c *Client) CreateCommitWithBody(ctx context.Context, workspaceId Workspace
 	return c.Client.Do(req)
 }
 
-// CreateCommit Commit changes to a branch (the only way to create a snapshot)
+// CreateCommit Commit file changes and advance a branch
 //
 // Applies `changes` to the head of `branch_id` and creates a snapshot.
 // In one database transaction the server inserts the snapshot and its
@@ -1595,7 +1688,9 @@ func (c *Client) CreateCommitWithBody(ctx context.Context, workspaceId Workspace
 //   - Changes that leave the tree as it is are refused
 //     (`invalid_request` with `details.reason` = `no_changes`).
 //
-// Errors: `invalid_request` (400, 415), `unauthenticated` (401),
+// Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+// rate_limited (429), db_unavailable (503), storage_unavailable (503),
+// `invalid_request` (400, 415), `unauthenticated` (401),
 // `forbidden` (403), `not_found` (404, workspace or branch),
 // `request_too_large` (413), `conflict` (409:
 // `expected_generation` is not the current generation, with
@@ -1626,8 +1721,9 @@ func (c *Client) CreateCommit(ctx context.Context, workspaceId WorkspaceId, para
 
 // ListLocks List active leases without credentials
 //
+// Filter active leases by overlapping path_prefix. No fencing tokens are returned.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, invalid_path.
 //
 // Corresponds with GET /api/v1/workspaces/{workspace_id}/locks (the `ListLocks` operationId).
 func (c *Client) ListLocks(ctx context.Context, workspaceId WorkspaceId, params *ListLocksParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1644,8 +1740,11 @@ func (c *Client) ListLocks(ctx context.Context, workspaceId WorkspaceId, params 
 
 // AcquireLockWithBody Acquire a workspace lease
 //
+// Use shared or exclusive and an explicit path_prefix. The empty string
+// locks the workspace. Leases span branches and default to 1800 seconds.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, lock_conflict, invalid_path, conflict,
+// idempotency_key_reuse, request_too_large.
 //
 // Takes any type of body and a specified content type.
 //
@@ -1664,8 +1763,11 @@ func (c *Client) AcquireLockWithBody(ctx context.Context, workspaceId WorkspaceI
 
 // AcquireLock Acquire a workspace lease
 //
+// Use shared or exclusive and an explicit path_prefix. The empty string
+// locks the workspace. Leases span branches and default to 1800 seconds.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, lock_conflict, invalid_path, conflict,
+// idempotency_key_reuse, request_too_large.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -1721,8 +1823,13 @@ func (c *Client) PutObjectWithBody(ctx context.Context, workspaceId WorkspaceId,
 
 // CreateSnapshotWithBody Import a verified root manifest or checkpoint a branch
 //
+// Verify root_manifest.files or checkpoint a populated branch. Set move_branch
+// and expected_generation to advance its head. The current head must be the
+// first parent when moving a nonempty branch. Omit parent_ids to inherit it.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, conflict, invalid_path, blob_missing,
+// lock_conflict, stale_fencing, lock_expired, idempotency_key_reuse,
+// request_too_large, storage_unavailable.
 //
 // Takes any type of body and a specified content type.
 //
@@ -1741,8 +1848,13 @@ func (c *Client) CreateSnapshotWithBody(ctx context.Context, workspaceId Workspa
 
 // CreateSnapshot Import a verified root manifest or checkpoint a branch
 //
+// Verify root_manifest.files or checkpoint a populated branch. Set move_branch
+// and expected_generation to advance its head. The current head must be the
+// first parent when moving a nonempty branch. Omit parent_ids to inherit it.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, conflict, invalid_path, blob_missing,
+// lock_conflict, stale_fencing, lock_expired, idempotency_key_reuse,
+// request_too_large, storage_unavailable.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -1866,8 +1978,9 @@ func (c *Client) GetWorkspaceUsage(ctx context.Context, workspaceId WorkspaceId,
 
 // ListWorkstreams List workspace workstreams
 //
+// Page through the workstreams of one visible workspace.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited.
 //
 // Corresponds with GET /api/v1/workspaces/{workspace_id}/workstreams (the `ListWorkstreams` operationId).
 func (c *Client) ListWorkstreams(ctx context.Context, workspaceId WorkspaceId, params *ListWorkstreamsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1884,8 +1997,10 @@ func (c *Client) ListWorkstreams(ctx context.Context, workspaceId WorkspaceId, p
 
 // CreateWorkstreamWithBody Create a workstream and its default branch
 //
+// Create the workstream and its workstreams/<id>/main branch together.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, conflict, idempotency_key_reuse,
+// request_too_large.
 //
 // Takes any type of body and a specified content type.
 //
@@ -1904,8 +2019,10 @@ func (c *Client) CreateWorkstreamWithBody(ctx context.Context, workspaceId Works
 
 // CreateWorkstream Create a workstream and its default branch
 //
+// Create the workstream and its workstreams/<id>/main branch together.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, conflict, idempotency_key_reuse,
+// request_too_large.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -1924,8 +2041,9 @@ func (c *Client) CreateWorkstream(ctx context.Context, workspaceId WorkspaceId, 
 
 // ArchiveWorkstream Archive a workstream and all its branches
 //
+// Archive all branches of the workstream and keep their snapshots readable.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, conflict, idempotency_key_reuse.
 //
 // Corresponds with POST /api/v1/workstreams/{workstream_id}/archive (the `ArchiveWorkstream` operationId).
 func (c *Client) ArchiveWorkstream(ctx context.Context, workstreamId WorkstreamId, params *ArchiveWorkstreamParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -2023,16 +2141,14 @@ func NewReleaseLockRequest(server string, lockId LockId, params *ReleaseLockPara
 			req.Header.Set("X-Request-Id", headerParam0)
 		}
 
-		if params.XMFGraphFencingToken != nil {
-			var headerParam1 string
+		var headerParam1 string
 
-			headerParam1, err = runtime.StyleParamWithOptions("simple", false, "X-MFGraph-Fencing-Token", *params.XMFGraphFencingToken, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int64"})
-			if err != nil {
-				return nil, err
-			}
-
-			req.Header.Set("X-MFGraph-Fencing-Token", headerParam1)
+		headerParam1, err = runtime.StyleParamWithOptions("simple", false, "X-MFGraph-Fencing-Token", params.XMFGraphFencingToken, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int64"})
+		if err != nil {
+			return nil, err
 		}
+
+		req.Header.Set("X-MFGraph-Fencing-Token", headerParam1)
 
 	}
 
@@ -4618,8 +4734,10 @@ type ClientWithResponsesInterface interface {
 
 	// ReleaseLockWithResponse Release a lease
 	//
+	// Send the owner token in the header. Releasing the same lease again with
+	// the same credentials succeeds without a second event.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, stale_fencing, lock_expired.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -4628,8 +4746,10 @@ type ClientWithResponsesInterface interface {
 
 	// BreakLockWithBodyWithResponse Force release with an audit reason
 	//
+	// Requires admin and a nonblank audit reason. Revokes the existing lease.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, stale_fencing, lock_expired, conflict,
+	// idempotency_key_reuse, request_too_large.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -4638,8 +4758,10 @@ type ClientWithResponsesInterface interface {
 
 	// BreakLockWithResponse Force release with an audit reason
 	//
+	// Requires admin and a nonblank audit reason. Revokes the existing lease.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, stale_fencing, lock_expired, conflict,
+	// idempotency_key_reuse, request_too_large.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -4648,8 +4770,11 @@ type ClientWithResponsesInterface interface {
 
 	// RenewLockWithBodyWithResponse Renew an existing lease
 	//
+	// Supply the current token in the header or body. If both are present they
+	// must agree. Renewal keeps the token and defaults to the previous TTL.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, stale_fencing, lock_expired, conflict,
+	// idempotency_key_reuse, request_too_large.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -4658,8 +4783,11 @@ type ClientWithResponsesInterface interface {
 
 	// RenewLockWithResponse Renew an existing lease
 	//
+	// Supply the current token in the header or body. If both are present they
+	// must agree. Renewal keeps the token and defaults to the previous TTL.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, stale_fencing, lock_expired, conflict,
+	// idempotency_key_reuse, request_too_large.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -4668,8 +4796,11 @@ type ClientWithResponsesInterface interface {
 
 	// TakeoverLockWithBodyWithResponse Replace a lease and invalidate the old credential
 	//
+	// Requires admin and a nonblank audit reason. The replacement keeps the
+	// prefix and mode and receives a new ID and fencing token.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, stale_fencing, lock_conflict, lock_expired,
+	// conflict, idempotency_key_reuse, request_too_large.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -4678,8 +4809,11 @@ type ClientWithResponsesInterface interface {
 
 	// TakeoverLockWithResponse Replace a lease and invalidate the old credential
 	//
+	// Requires admin and a nonblank audit reason. The replacement keeps the
+	// prefix and mode and receives a new ID and fencing token.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, stale_fencing, lock_conflict, lock_expired,
+	// conflict, idempotency_key_reuse, request_too_large.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -4815,7 +4949,9 @@ type ClientWithResponsesInterface interface {
 	// `{snapshot_id}` nor in the head) is refused with `invalid_request`
 	// and `details.reason` = `no_changes`.
 	//
-	// Errors: `invalid_request` (400, 415), `unauthenticated` (401),
+	// Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+	// rate_limited (429), db_unavailable (503), storage_unavailable (503),
+	// `invalid_request` (400, 415), `unauthenticated` (401),
 	// `forbidden` (403), `not_found` (404, snapshot or branch),
 	// `request_too_large` (413), `conflict` (409,
 	// generation mismatch with `details.current_generation`; or
@@ -4844,7 +4980,9 @@ type ClientWithResponsesInterface interface {
 	// `{snapshot_id}` nor in the head) is refused with `invalid_request`
 	// and `details.reason` = `no_changes`.
 	//
-	// Errors: `invalid_request` (400, 415), `unauthenticated` (401),
+	// Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+	// rate_limited (429), db_unavailable (503), storage_unavailable (503),
+	// `invalid_request` (400, 415), `unauthenticated` (401),
 	// `forbidden` (403), `not_found` (404, snapshot or branch),
 	// `request_too_large` (413), `conflict` (409,
 	// generation mismatch with `details.current_generation`; or
@@ -4907,7 +5045,8 @@ type ClientWithResponsesInterface interface {
 	// the original receipt. A different manifest for a completed session
 	// returns 409. If the whole-file digest fails, correct parts and retry.
 	// Completion settles the reservation without moving a branch.
-	// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+	// Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+	// invalid_request, conflict, upload_expired, idempotency_key_reuse,
 	// quota_exceeded, request_too_large, rate_limited, unauthenticated, capability_denied,
 	// not_found, db_unavailable, storage_unavailable.
 	//
@@ -4922,7 +5061,8 @@ type ClientWithResponsesInterface interface {
 	// the original receipt. A different manifest for a completed session
 	// returns 409. If the whole-file digest fails, correct parts and retry.
 	// Completion settles the reservation without moving a branch.
-	// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+	// Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+	// invalid_request, conflict, upload_expired, idempotency_key_reuse,
 	// quota_exceeded, request_too_large, rate_limited, unauthenticated, capability_denied,
 	// not_found, db_unavailable, storage_unavailable.
 	//
@@ -5021,8 +5161,11 @@ type ClientWithResponsesInterface interface {
 
 	// CreateBranchWithBodyWithResponse Create a branch from a workspace snapshot
 	//
+	// Start at from_snapshot_id or the current workspace main head. Branch names
+	// are unique after Unicode case folding within their scope.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, conflict, invalid_path, idempotency_key_reuse,
+	// request_too_large.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -5031,8 +5174,11 @@ type ClientWithResponsesInterface interface {
 
 	// CreateBranchWithResponse Create a branch from a workspace snapshot
 	//
+	// Start at from_snapshot_id or the current workspace main head. Branch names
+	// are unique after Unicode case folding within their scope.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, conflict, invalid_path, idempotency_key_reuse,
+	// request_too_large.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -5041,15 +5187,17 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteBranchWithResponse Archive a non-main branch
 	//
+	// Archive a branch without removing its history. Workspace main is protected.
+	// Archive a workstream as a whole to retire its main branch.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, conflict.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with DELETE /api/v1/workspaces/{workspace_id}/branches/{branch_id} (the `DeleteBranch` operationId).
 	DeleteBranchWithResponse(ctx context.Context, workspaceId WorkspaceId, branchId BranchId, params *DeleteBranchParams, reqEditors ...RequestEditorFn) (*DeleteBranchResponse, error)
 
-	// CreateCommitWithBodyWithResponse Commit changes to a branch (the only way to create a snapshot)
+	// CreateCommitWithBodyWithResponse Commit file changes and advance a branch
 	//
 	// Applies `changes` to the head of `branch_id` and creates a snapshot.
 	// In one database transaction the server inserts the snapshot and its
@@ -5079,7 +5227,9 @@ type ClientWithResponsesInterface interface {
 	// * Changes that leave the tree as it is are refused
 	//   (`invalid_request` with `details.reason` = `no_changes`).
 	//
-	// Errors: `invalid_request` (400, 415), `unauthenticated` (401),
+	// Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+	// rate_limited (429), db_unavailable (503), storage_unavailable (503),
+	// `invalid_request` (400, 415), `unauthenticated` (401),
 	// `forbidden` (403), `not_found` (404, workspace or branch),
 	// `request_too_large` (413), `conflict` (409:
 	// `expected_generation` is not the current generation, with
@@ -5098,7 +5248,7 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /api/v1/workspaces/{workspace_id}/commits (the `CreateCommit` operationId).
 	CreateCommitWithBodyWithResponse(ctx context.Context, workspaceId WorkspaceId, params *CreateCommitParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateCommitResponse, error)
 
-	// CreateCommitWithResponse Commit changes to a branch (the only way to create a snapshot)
+	// CreateCommitWithResponse Commit file changes and advance a branch
 	//
 	// Applies `changes` to the head of `branch_id` and creates a snapshot.
 	// In one database transaction the server inserts the snapshot and its
@@ -5128,7 +5278,9 @@ type ClientWithResponsesInterface interface {
 	// * Changes that leave the tree as it is are refused
 	//   (`invalid_request` with `details.reason` = `no_changes`).
 	//
-	// Errors: `invalid_request` (400, 415), `unauthenticated` (401),
+	// Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+	// rate_limited (429), db_unavailable (503), storage_unavailable (503),
+	// `invalid_request` (400, 415), `unauthenticated` (401),
 	// `forbidden` (403), `not_found` (404, workspace or branch),
 	// `request_too_large` (413), `conflict` (409:
 	// `expected_generation` is not the current generation, with
@@ -5149,8 +5301,9 @@ type ClientWithResponsesInterface interface {
 
 	// ListLocksWithResponse List active leases without credentials
 	//
+	// Filter active leases by overlapping path_prefix. No fencing tokens are returned.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, invalid_path.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -5159,8 +5312,11 @@ type ClientWithResponsesInterface interface {
 
 	// AcquireLockWithBodyWithResponse Acquire a workspace lease
 	//
+	// Use shared or exclusive and an explicit path_prefix. The empty string
+	// locks the workspace. Leases span branches and default to 1800 seconds.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, lock_conflict, invalid_path, conflict,
+	// idempotency_key_reuse, request_too_large.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -5169,8 +5325,11 @@ type ClientWithResponsesInterface interface {
 
 	// AcquireLockWithResponse Acquire a workspace lease
 	//
+	// Use shared or exclusive and an explicit path_prefix. The empty string
+	// locks the workspace. Leases span branches and default to 1800 seconds.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, lock_conflict, invalid_path, conflict,
+	// idempotency_key_reuse, request_too_large.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -5206,8 +5365,13 @@ type ClientWithResponsesInterface interface {
 
 	// CreateSnapshotWithBodyWithResponse Import a verified root manifest or checkpoint a branch
 	//
+	// Verify root_manifest.files or checkpoint a populated branch. Set move_branch
+	// and expected_generation to advance its head. The current head must be the
+	// first parent when moving a nonempty branch. Omit parent_ids to inherit it.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, conflict, invalid_path, blob_missing,
+	// lock_conflict, stale_fencing, lock_expired, idempotency_key_reuse,
+	// request_too_large, storage_unavailable.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -5216,8 +5380,13 @@ type ClientWithResponsesInterface interface {
 
 	// CreateSnapshotWithResponse Import a verified root manifest or checkpoint a branch
 	//
+	// Verify root_manifest.files or checkpoint a populated branch. Set move_branch
+	// and expected_generation to advance its head. The current head must be the
+	// first parent when moving a nonempty branch. Omit parent_ids to inherit it.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, conflict, invalid_path, blob_missing,
+	// lock_conflict, stale_fencing, lock_expired, idempotency_key_reuse,
+	// request_too_large, storage_unavailable.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -5287,8 +5456,9 @@ type ClientWithResponsesInterface interface {
 
 	// ListWorkstreamsWithResponse List workspace workstreams
 	//
+	// Page through the workstreams of one visible workspace.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -5297,8 +5467,10 @@ type ClientWithResponsesInterface interface {
 
 	// CreateWorkstreamWithBodyWithResponse Create a workstream and its default branch
 	//
+	// Create the workstream and its workstreams/<id>/main branch together.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, conflict, idempotency_key_reuse,
+	// request_too_large.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -5307,8 +5479,10 @@ type ClientWithResponsesInterface interface {
 
 	// CreateWorkstreamWithResponse Create a workstream and its default branch
 	//
+	// Create the workstream and its workstreams/<id>/main branch together.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, conflict, idempotency_key_reuse,
+	// request_too_large.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -5317,8 +5491,9 @@ type ClientWithResponsesInterface interface {
 
 	// ArchiveWorkstreamWithResponse Archive a workstream and all its branches
 	//
+	// Archive all branches of the workstream and keep their snapshots readable.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, rate_limited, conflict, idempotency_key_reuse.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -5349,6 +5524,11 @@ type ClientWithResponsesInterface interface {
 	GetReadyzWithResponse(ctx context.Context, params *GetReadyzParams, reqEditors ...RequestEditorFn) (*GetReadyzResponse, error)
 }
 
+// ReleaseLockResponse429Headers the declared response headers of an HTTP 429 response for ReleaseLock
+type ReleaseLockResponse429Headers struct {
+	RetryAfter *int
+}
+
 type ReleaseLockResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -5364,8 +5544,14 @@ type ReleaseLockResponse struct {
 	JSON409 *Conflict
 	// JSON410 the response for an HTTP 410 `application/json` response
 	JSON410 *Gone
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *RateLimited
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *ReleaseLockResponse429Headers
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
@@ -5396,6 +5582,16 @@ func (r ReleaseLockResponse) GetJSON409() *Conflict {
 // GetJSON410 returns the response for an HTTP 410 `application/json` response
 func (r ReleaseLockResponse) GetJSON410() *Gone {
 	return r.JSON410
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r ReleaseLockResponse) GetJSON429() *RateLimited {
+	return r.JSON429
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ReleaseLockResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -5432,6 +5628,11 @@ func (r ReleaseLockResponse) ContentType() string {
 	return ""
 }
 
+// BreakLockResponse429Headers the declared response headers of an HTTP 429 response for BreakLock
+type BreakLockResponse429Headers struct {
+	RetryAfter *int
+}
+
 type BreakLockResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -5447,8 +5648,18 @@ type BreakLockResponse struct {
 	JSON409 *Conflict
 	// JSON410 the response for an HTTP 410 `application/json` response
 	JSON410 *Gone
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *RequestTooLarge
+	// JSON415 the response for an HTTP 415 `application/json` response
+	JSON415 *UnsupportedMediaType
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *RateLimited
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *BreakLockResponse429Headers
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
@@ -5479,6 +5690,26 @@ func (r BreakLockResponse) GetJSON409() *Conflict {
 // GetJSON410 returns the response for an HTTP 410 `application/json` response
 func (r BreakLockResponse) GetJSON410() *Gone {
 	return r.JSON410
+}
+
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r BreakLockResponse) GetJSON413() *RequestTooLarge {
+	return r.JSON413
+}
+
+// GetJSON415 returns the response for an HTTP 415 `application/json` response
+func (r BreakLockResponse) GetJSON415() *UnsupportedMediaType {
+	return r.JSON415
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r BreakLockResponse) GetJSON429() *RateLimited {
+	return r.JSON429
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r BreakLockResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -5515,6 +5746,11 @@ func (r BreakLockResponse) ContentType() string {
 	return ""
 }
 
+// RenewLockResponse429Headers the declared response headers of an HTTP 429 response for RenewLock
+type RenewLockResponse429Headers struct {
+	RetryAfter *int
+}
+
 type RenewLockResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -5532,8 +5768,18 @@ type RenewLockResponse struct {
 	JSON409 *Conflict
 	// JSON410 the response for an HTTP 410 `application/json` response
 	JSON410 *Gone
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *RequestTooLarge
+	// JSON415 the response for an HTTP 415 `application/json` response
+	JSON415 *UnsupportedMediaType
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *RateLimited
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *RenewLockResponse429Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -5571,6 +5817,26 @@ func (r RenewLockResponse) GetJSON410() *Gone {
 	return r.JSON410
 }
 
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r RenewLockResponse) GetJSON413() *RequestTooLarge {
+	return r.JSON413
+}
+
+// GetJSON415 returns the response for an HTTP 415 `application/json` response
+func (r RenewLockResponse) GetJSON415() *UnsupportedMediaType {
+	return r.JSON415
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r RenewLockResponse) GetJSON429() *RateLimited {
+	return r.JSON429
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r RenewLockResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
+}
+
 // GetJSONDefault returns the response for an HTTP default `application/json` response
 func (r RenewLockResponse) GetJSONDefault() *Error {
 	return r.JSONDefault
@@ -5605,6 +5871,11 @@ func (r RenewLockResponse) ContentType() string {
 	return ""
 }
 
+// TakeoverLockResponse429Headers the declared response headers of an HTTP 429 response for TakeoverLock
+type TakeoverLockResponse429Headers struct {
+	RetryAfter *int
+}
+
 type TakeoverLockResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -5622,8 +5893,18 @@ type TakeoverLockResponse struct {
 	JSON409 *Conflict
 	// JSON410 the response for an HTTP 410 `application/json` response
 	JSON410 *Gone
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *RequestTooLarge
+	// JSON415 the response for an HTTP 415 `application/json` response
+	JSON415 *UnsupportedMediaType
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *RateLimited
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *TakeoverLockResponse429Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -5659,6 +5940,26 @@ func (r TakeoverLockResponse) GetJSON409() *Conflict {
 // GetJSON410 returns the response for an HTTP 410 `application/json` response
 func (r TakeoverLockResponse) GetJSON410() *Gone {
 	return r.JSON410
+}
+
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r TakeoverLockResponse) GetJSON413() *RequestTooLarge {
+	return r.JSON413
+}
+
+// GetJSON415 returns the response for an HTTP 415 `application/json` response
+func (r TakeoverLockResponse) GetJSON415() *UnsupportedMediaType {
+	return r.JSON415
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r TakeoverLockResponse) GetJSON429() *RateLimited {
+	return r.JSON429
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r TakeoverLockResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -6214,6 +6515,11 @@ func (r GetSnapshotFileResponse) ContentType() string {
 	return ""
 }
 
+// RestoreSnapshotResponse429Headers the declared response headers of an HTTP 429 response for RestoreSnapshot
+type RestoreSnapshotResponse429Headers struct {
+	RetryAfter *int
+}
+
 type RestoreSnapshotResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -6229,14 +6535,22 @@ type RestoreSnapshotResponse struct {
 	JSON404 *NotFound
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *Conflict
+	// JSON410 the response for an HTTP 410 `application/json` response
+	JSON410 *Gone
 	// JSON413 the response for an HTTP 413 `application/json` response
 	JSON413 *RequestTooLarge
 	// JSON415 the response for an HTTP 415 `application/json` response
 	JSON415 *UnsupportedMediaType
 	// JSON422 the response for an HTTP 422 `application/json` response
 	JSON422 *UnprocessableEntity
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *RateLimited
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *RestoreSnapshotResponse429Headers
 }
 
 // GetJSON201 returns the response for an HTTP 201 `application/json` response
@@ -6269,6 +6583,11 @@ func (r RestoreSnapshotResponse) GetJSON409() *Conflict {
 	return r.JSON409
 }
 
+// GetJSON410 returns the response for an HTTP 410 `application/json` response
+func (r RestoreSnapshotResponse) GetJSON410() *Gone {
+	return r.JSON410
+}
+
 // GetJSON413 returns the response for an HTTP 413 `application/json` response
 func (r RestoreSnapshotResponse) GetJSON413() *RequestTooLarge {
 	return r.JSON413
@@ -6282,6 +6601,16 @@ func (r RestoreSnapshotResponse) GetJSON415() *UnsupportedMediaType {
 // GetJSON422 returns the response for an HTTP 422 `application/json` response
 func (r RestoreSnapshotResponse) GetJSON422() *UnprocessableEntity {
 	return r.JSON422
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r RestoreSnapshotResponse) GetJSON429() *RateLimited {
+	return r.JSON429
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r RestoreSnapshotResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -7191,6 +7520,11 @@ func (r ListBranchesResponse) ContentType() string {
 	return ""
 }
 
+// CreateBranchResponse429Headers the declared response headers of an HTTP 429 response for CreateBranch
+type CreateBranchResponse429Headers struct {
+	RetryAfter *int
+}
+
 type CreateBranchResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -7206,10 +7540,20 @@ type CreateBranchResponse struct {
 	JSON404 *NotFound
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *Conflict
-	// JSON410 the response for an HTTP 410 `application/json` response
-	JSON410 *Gone
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *RequestTooLarge
+	// JSON415 the response for an HTTP 415 `application/json` response
+	JSON415 *UnsupportedMediaType
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *UnprocessableEntity
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *RateLimited
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *CreateBranchResponse429Headers
 }
 
 // GetJSON201 returns the response for an HTTP 201 `application/json` response
@@ -7242,9 +7586,29 @@ func (r CreateBranchResponse) GetJSON409() *Conflict {
 	return r.JSON409
 }
 
-// GetJSON410 returns the response for an HTTP 410 `application/json` response
-func (r CreateBranchResponse) GetJSON410() *Gone {
-	return r.JSON410
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r CreateBranchResponse) GetJSON413() *RequestTooLarge {
+	return r.JSON413
+}
+
+// GetJSON415 returns the response for an HTTP 415 `application/json` response
+func (r CreateBranchResponse) GetJSON415() *UnsupportedMediaType {
+	return r.JSON415
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r CreateBranchResponse) GetJSON422() *UnprocessableEntity {
+	return r.JSON422
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r CreateBranchResponse) GetJSON429() *RateLimited {
+	return r.JSON429
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r CreateBranchResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -7281,6 +7645,11 @@ func (r CreateBranchResponse) ContentType() string {
 	return ""
 }
 
+// DeleteBranchResponse429Headers the declared response headers of an HTTP 429 response for DeleteBranch
+type DeleteBranchResponse429Headers struct {
+	RetryAfter *int
+}
+
 type DeleteBranchResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -7294,10 +7663,14 @@ type DeleteBranchResponse struct {
 	JSON404 *NotFound
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *Conflict
-	// JSON410 the response for an HTTP 410 `application/json` response
-	JSON410 *Gone
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *RateLimited
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *DeleteBranchResponse429Headers
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
@@ -7325,9 +7698,14 @@ func (r DeleteBranchResponse) GetJSON409() *Conflict {
 	return r.JSON409
 }
 
-// GetJSON410 returns the response for an HTTP 410 `application/json` response
-func (r DeleteBranchResponse) GetJSON410() *Gone {
-	return r.JSON410
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r DeleteBranchResponse) GetJSON429() *RateLimited {
+	return r.JSON429
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r DeleteBranchResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -7364,6 +7742,11 @@ func (r DeleteBranchResponse) ContentType() string {
 	return ""
 }
 
+// CreateCommitResponse429Headers the declared response headers of an HTTP 429 response for CreateCommit
+type CreateCommitResponse429Headers struct {
+	RetryAfter *int
+}
+
 type CreateCommitResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -7387,8 +7770,14 @@ type CreateCommitResponse struct {
 	JSON415 *UnsupportedMediaType
 	// JSON422 the response for an HTTP 422 `application/json` response
 	JSON422 *UnprocessableEntity
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *RateLimited
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *CreateCommitResponse429Headers
 }
 
 // GetJSON201 returns the response for an HTTP 201 `application/json` response
@@ -7441,6 +7830,16 @@ func (r CreateCommitResponse) GetJSON422() *UnprocessableEntity {
 	return r.JSON422
 }
 
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r CreateCommitResponse) GetJSON429() *RateLimited {
+	return r.JSON429
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r CreateCommitResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
+}
+
 // GetJSONDefault returns the response for an HTTP default `application/json` response
 func (r CreateCommitResponse) GetJSONDefault() *Error {
 	return r.JSONDefault
@@ -7475,6 +7874,11 @@ func (r CreateCommitResponse) ContentType() string {
 	return ""
 }
 
+// ListLocksResponse429Headers the declared response headers of an HTTP 429 response for ListLocks
+type ListLocksResponse429Headers struct {
+	RetryAfter *int
+}
+
 type ListLocksResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -7488,12 +7892,16 @@ type ListLocksResponse struct {
 	JSON403 *Forbidden
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
-	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *Conflict
-	// JSON410 the response for an HTTP 410 `application/json` response
-	JSON410 *Gone
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *UnprocessableEntity
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *RateLimited
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *ListLocksResponse429Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -7521,14 +7929,19 @@ func (r ListLocksResponse) GetJSON404() *NotFound {
 	return r.JSON404
 }
 
-// GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r ListLocksResponse) GetJSON409() *Conflict {
-	return r.JSON409
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r ListLocksResponse) GetJSON422() *UnprocessableEntity {
+	return r.JSON422
 }
 
-// GetJSON410 returns the response for an HTTP 410 `application/json` response
-func (r ListLocksResponse) GetJSON410() *Gone {
-	return r.JSON410
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r ListLocksResponse) GetJSON429() *RateLimited {
+	return r.JSON429
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ListLocksResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -7565,6 +7978,11 @@ func (r ListLocksResponse) ContentType() string {
 	return ""
 }
 
+// AcquireLockResponse429Headers the declared response headers of an HTTP 429 response for AcquireLock
+type AcquireLockResponse429Headers struct {
+	RetryAfter *int
+}
+
 type AcquireLockResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -7580,10 +7998,20 @@ type AcquireLockResponse struct {
 	JSON404 *NotFound
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *Conflict
-	// JSON410 the response for an HTTP 410 `application/json` response
-	JSON410 *Gone
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *RequestTooLarge
+	// JSON415 the response for an HTTP 415 `application/json` response
+	JSON415 *UnsupportedMediaType
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *UnprocessableEntity
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *RateLimited
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *AcquireLockResponse429Headers
 }
 
 // GetJSON201 returns the response for an HTTP 201 `application/json` response
@@ -7616,9 +8044,29 @@ func (r AcquireLockResponse) GetJSON409() *Conflict {
 	return r.JSON409
 }
 
-// GetJSON410 returns the response for an HTTP 410 `application/json` response
-func (r AcquireLockResponse) GetJSON410() *Gone {
-	return r.JSON410
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r AcquireLockResponse) GetJSON413() *RequestTooLarge {
+	return r.JSON413
+}
+
+// GetJSON415 returns the response for an HTTP 415 `application/json` response
+func (r AcquireLockResponse) GetJSON415() *UnsupportedMediaType {
+	return r.JSON415
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r AcquireLockResponse) GetJSON422() *UnprocessableEntity {
+	return r.JSON422
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r AcquireLockResponse) GetJSON429() *RateLimited {
+	return r.JSON429
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r AcquireLockResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -7773,6 +8221,11 @@ func (r PutObjectResponse) ContentType() string {
 	return ""
 }
 
+// CreateSnapshotResponse429Headers the declared response headers of an HTTP 429 response for CreateSnapshot
+type CreateSnapshotResponse429Headers struct {
+	RetryAfter *int
+}
+
 type CreateSnapshotResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -7790,8 +8243,20 @@ type CreateSnapshotResponse struct {
 	JSON409 *Conflict
 	// JSON410 the response for an HTTP 410 `application/json` response
 	JSON410 *Gone
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *RequestTooLarge
+	// JSON415 the response for an HTTP 415 `application/json` response
+	JSON415 *UnsupportedMediaType
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *UnprocessableEntity
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *RateLimited
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *CreateSnapshotResponse429Headers
 }
 
 // GetJSON201 returns the response for an HTTP 201 `application/json` response
@@ -7827,6 +8292,31 @@ func (r CreateSnapshotResponse) GetJSON409() *Conflict {
 // GetJSON410 returns the response for an HTTP 410 `application/json` response
 func (r CreateSnapshotResponse) GetJSON410() *Gone {
 	return r.JSON410
+}
+
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r CreateSnapshotResponse) GetJSON413() *RequestTooLarge {
+	return r.JSON413
+}
+
+// GetJSON415 returns the response for an HTTP 415 `application/json` response
+func (r CreateSnapshotResponse) GetJSON415() *UnsupportedMediaType {
+	return r.JSON415
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r CreateSnapshotResponse) GetJSON422() *UnprocessableEntity {
+	return r.JSON422
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r CreateSnapshotResponse) GetJSON429() *RateLimited {
+	return r.JSON429
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r CreateSnapshotResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -8216,6 +8706,11 @@ func (r GetWorkspaceUsageResponse) ContentType() string {
 	return ""
 }
 
+// ListWorkstreamsResponse429Headers the declared response headers of an HTTP 429 response for ListWorkstreams
+type ListWorkstreamsResponse429Headers struct {
+	RetryAfter *int
+}
+
 type ListWorkstreamsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -8229,12 +8724,14 @@ type ListWorkstreamsResponse struct {
 	JSON403 *Forbidden
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
-	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *Conflict
-	// JSON410 the response for an HTTP 410 `application/json` response
-	JSON410 *Gone
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *RateLimited
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *ListWorkstreamsResponse429Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -8262,14 +8759,14 @@ func (r ListWorkstreamsResponse) GetJSON404() *NotFound {
 	return r.JSON404
 }
 
-// GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r ListWorkstreamsResponse) GetJSON409() *Conflict {
-	return r.JSON409
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r ListWorkstreamsResponse) GetJSON429() *RateLimited {
+	return r.JSON429
 }
 
-// GetJSON410 returns the response for an HTTP 410 `application/json` response
-func (r ListWorkstreamsResponse) GetJSON410() *Gone {
-	return r.JSON410
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ListWorkstreamsResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -8306,6 +8803,11 @@ func (r ListWorkstreamsResponse) ContentType() string {
 	return ""
 }
 
+// CreateWorkstreamResponse429Headers the declared response headers of an HTTP 429 response for CreateWorkstream
+type CreateWorkstreamResponse429Headers struct {
+	RetryAfter *int
+}
+
 type CreateWorkstreamResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -8321,10 +8823,18 @@ type CreateWorkstreamResponse struct {
 	JSON404 *NotFound
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *Conflict
-	// JSON410 the response for an HTTP 410 `application/json` response
-	JSON410 *Gone
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *RequestTooLarge
+	// JSON415 the response for an HTTP 415 `application/json` response
+	JSON415 *UnsupportedMediaType
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *RateLimited
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *CreateWorkstreamResponse429Headers
 }
 
 // GetJSON201 returns the response for an HTTP 201 `application/json` response
@@ -8357,9 +8867,24 @@ func (r CreateWorkstreamResponse) GetJSON409() *Conflict {
 	return r.JSON409
 }
 
-// GetJSON410 returns the response for an HTTP 410 `application/json` response
-func (r CreateWorkstreamResponse) GetJSON410() *Gone {
-	return r.JSON410
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r CreateWorkstreamResponse) GetJSON413() *RequestTooLarge {
+	return r.JSON413
+}
+
+// GetJSON415 returns the response for an HTTP 415 `application/json` response
+func (r CreateWorkstreamResponse) GetJSON415() *UnsupportedMediaType {
+	return r.JSON415
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r CreateWorkstreamResponse) GetJSON429() *RateLimited {
+	return r.JSON429
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r CreateWorkstreamResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -8396,6 +8921,11 @@ func (r CreateWorkstreamResponse) ContentType() string {
 	return ""
 }
 
+// ArchiveWorkstreamResponse429Headers the declared response headers of an HTTP 429 response for ArchiveWorkstream
+type ArchiveWorkstreamResponse429Headers struct {
+	RetryAfter *int
+}
+
 type ArchiveWorkstreamResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -8409,10 +8939,14 @@ type ArchiveWorkstreamResponse struct {
 	JSON404 *NotFound
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *Conflict
-	// JSON410 the response for an HTTP 410 `application/json` response
-	JSON410 *Gone
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *RateLimited
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *ArchiveWorkstreamResponse429Headers
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
@@ -8440,9 +8974,14 @@ func (r ArchiveWorkstreamResponse) GetJSON409() *Conflict {
 	return r.JSON409
 }
 
-// GetJSON410 returns the response for an HTTP 410 `application/json` response
-func (r ArchiveWorkstreamResponse) GetJSON410() *Gone {
-	return r.JSON410
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r ArchiveWorkstreamResponse) GetJSON429() *RateLimited {
+	return r.JSON429
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ArchiveWorkstreamResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -8584,8 +9123,10 @@ func (r GetReadyzResponse) ContentType() string {
 
 // ReleaseLockWithResponse Release a lease
 //
+// Send the owner token in the header. Releasing the same lease again with
+// the same credentials succeeds without a second event.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, stale_fencing, lock_expired.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -8600,8 +9141,10 @@ func (c *ClientWithResponses) ReleaseLockWithResponse(ctx context.Context, lockI
 
 // BreakLockWithBodyWithResponse Force release with an audit reason
 //
+// Requires admin and a nonblank audit reason. Revokes the existing lease.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, stale_fencing, lock_expired, conflict,
+// idempotency_key_reuse, request_too_large.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -8616,8 +9159,10 @@ func (c *ClientWithResponses) BreakLockWithBodyWithResponse(ctx context.Context,
 
 // BreakLockWithResponse Force release with an audit reason
 //
+// Requires admin and a nonblank audit reason. Revokes the existing lease.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, stale_fencing, lock_expired, conflict,
+// idempotency_key_reuse, request_too_large.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -8632,8 +9177,11 @@ func (c *ClientWithResponses) BreakLockWithResponse(ctx context.Context, lockId 
 
 // RenewLockWithBodyWithResponse Renew an existing lease
 //
+// Supply the current token in the header or body. If both are present they
+// must agree. Renewal keeps the token and defaults to the previous TTL.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, stale_fencing, lock_expired, conflict,
+// idempotency_key_reuse, request_too_large.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -8648,8 +9196,11 @@ func (c *ClientWithResponses) RenewLockWithBodyWithResponse(ctx context.Context,
 
 // RenewLockWithResponse Renew an existing lease
 //
+// Supply the current token in the header or body. If both are present they
+// must agree. Renewal keeps the token and defaults to the previous TTL.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, stale_fencing, lock_expired, conflict,
+// idempotency_key_reuse, request_too_large.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -8664,8 +9215,11 @@ func (c *ClientWithResponses) RenewLockWithResponse(ctx context.Context, lockId 
 
 // TakeoverLockWithBodyWithResponse Replace a lease and invalidate the old credential
 //
+// Requires admin and a nonblank audit reason. The replacement keeps the
+// prefix and mode and receives a new ID and fencing token.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, stale_fencing, lock_conflict, lock_expired,
+// conflict, idempotency_key_reuse, request_too_large.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -8680,8 +9234,11 @@ func (c *ClientWithResponses) TakeoverLockWithBodyWithResponse(ctx context.Conte
 
 // TakeoverLockWithResponse Replace a lease and invalidate the old credential
 //
+// Requires admin and a nonblank audit reason. The replacement keeps the
+// prefix and mode and receives a new ID and fencing token.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, stale_fencing, lock_conflict, lock_expired,
+// conflict, idempotency_key_reuse, request_too_large.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -8865,7 +9422,9 @@ func (c *ClientWithResponses) GetSnapshotFileWithResponse(ctx context.Context, s
 // `{snapshot_id}` nor in the head) is refused with `invalid_request`
 // and `details.reason` = `no_changes`.
 //
-// Errors: `invalid_request` (400, 415), `unauthenticated` (401),
+// Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+// rate_limited (429), db_unavailable (503), storage_unavailable (503),
+// `invalid_request` (400, 415), `unauthenticated` (401),
 // `forbidden` (403), `not_found` (404, snapshot or branch),
 // `request_too_large` (413), `conflict` (409,
 // generation mismatch with `details.current_generation`; or
@@ -8900,7 +9459,9 @@ func (c *ClientWithResponses) RestoreSnapshotWithBodyWithResponse(ctx context.Co
 // `{snapshot_id}` nor in the head) is refused with `invalid_request`
 // and `details.reason` = `no_changes`.
 //
-// Errors: `invalid_request` (400, 415), `unauthenticated` (401),
+// Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+// rate_limited (429), db_unavailable (503), storage_unavailable (503),
+// `invalid_request` (400, 415), `unauthenticated` (401),
 // `forbidden` (403), `not_found` (404, snapshot or branch),
 // `request_too_large` (413), `conflict` (409,
 // generation mismatch with `details.current_generation`; or
@@ -8987,7 +9548,8 @@ func (c *ClientWithResponses) GetUploadWithResponse(ctx context.Context, uploadI
 // the original receipt. A different manifest for a completed session
 // returns 409. If the whole-file digest fails, correct parts and retry.
 // Completion settles the reservation without moving a branch.
-// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+// Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+// invalid_request, conflict, upload_expired, idempotency_key_reuse,
 // quota_exceeded, request_too_large, rate_limited, unauthenticated, capability_denied,
 // not_found, db_unavailable, storage_unavailable.
 //
@@ -9008,7 +9570,8 @@ func (c *ClientWithResponses) CompleteUploadWithBodyWithResponse(ctx context.Con
 // the original receipt. A different manifest for a completed session
 // returns 409. If the whole-file digest fails, correct parts and retry.
 // Completion settles the reservation without moving a branch.
-// Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+// Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+// invalid_request, conflict, upload_expired, idempotency_key_reuse,
 // quota_exceeded, request_too_large, rate_limited, unauthenticated, capability_denied,
 // not_found, db_unavailable, storage_unavailable.
 //
@@ -9155,8 +9718,11 @@ func (c *ClientWithResponses) ListBranchesWithResponse(ctx context.Context, work
 
 // CreateBranchWithBodyWithResponse Create a branch from a workspace snapshot
 //
+// Start at from_snapshot_id or the current workspace main head. Branch names
+// are unique after Unicode case folding within their scope.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, conflict, invalid_path, idempotency_key_reuse,
+// request_too_large.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -9171,8 +9737,11 @@ func (c *ClientWithResponses) CreateBranchWithBodyWithResponse(ctx context.Conte
 
 // CreateBranchWithResponse Create a branch from a workspace snapshot
 //
+// Start at from_snapshot_id or the current workspace main head. Branch names
+// are unique after Unicode case folding within their scope.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, conflict, invalid_path, idempotency_key_reuse,
+// request_too_large.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -9187,8 +9756,10 @@ func (c *ClientWithResponses) CreateBranchWithResponse(ctx context.Context, work
 
 // DeleteBranchWithResponse Archive a non-main branch
 //
+// Archive a branch without removing its history. Workspace main is protected.
+// Archive a workstream as a whole to retire its main branch.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, conflict.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -9201,7 +9772,7 @@ func (c *ClientWithResponses) DeleteBranchWithResponse(ctx context.Context, work
 	return ParseDeleteBranchResponse(rsp)
 }
 
-// CreateCommitWithBodyWithResponse Commit changes to a branch (the only way to create a snapshot)
+// CreateCommitWithBodyWithResponse Commit file changes and advance a branch
 //
 // Applies `changes` to the head of `branch_id` and creates a snapshot.
 // In one database transaction the server inserts the snapshot and its
@@ -9231,7 +9802,9 @@ func (c *ClientWithResponses) DeleteBranchWithResponse(ctx context.Context, work
 //   - Changes that leave the tree as it is are refused
 //     (`invalid_request` with `details.reason` = `no_changes`).
 //
-// Errors: `invalid_request` (400, 415), `unauthenticated` (401),
+// Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+// rate_limited (429), db_unavailable (503), storage_unavailable (503),
+// `invalid_request` (400, 415), `unauthenticated` (401),
 // `forbidden` (403), `not_found` (404, workspace or branch),
 // `request_too_large` (413), `conflict` (409:
 // `expected_generation` is not the current generation, with
@@ -9256,7 +9829,7 @@ func (c *ClientWithResponses) CreateCommitWithBodyWithResponse(ctx context.Conte
 	return ParseCreateCommitResponse(rsp)
 }
 
-// CreateCommitWithResponse Commit changes to a branch (the only way to create a snapshot)
+// CreateCommitWithResponse Commit file changes and advance a branch
 //
 // Applies `changes` to the head of `branch_id` and creates a snapshot.
 // In one database transaction the server inserts the snapshot and its
@@ -9286,7 +9859,9 @@ func (c *ClientWithResponses) CreateCommitWithBodyWithResponse(ctx context.Conte
 //   - Changes that leave the tree as it is are refused
 //     (`invalid_request` with `details.reason` = `no_changes`).
 //
-// Errors: `invalid_request` (400, 415), `unauthenticated` (401),
+// Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+// rate_limited (429), db_unavailable (503), storage_unavailable (503),
+// `invalid_request` (400, 415), `unauthenticated` (401),
 // `forbidden` (403), `not_found` (404, workspace or branch),
 // `request_too_large` (413), `conflict` (409:
 // `expected_generation` is not the current generation, with
@@ -9313,8 +9888,9 @@ func (c *ClientWithResponses) CreateCommitWithResponse(ctx context.Context, work
 
 // ListLocksWithResponse List active leases without credentials
 //
+// Filter active leases by overlapping path_prefix. No fencing tokens are returned.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, invalid_path.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -9329,8 +9905,11 @@ func (c *ClientWithResponses) ListLocksWithResponse(ctx context.Context, workspa
 
 // AcquireLockWithBodyWithResponse Acquire a workspace lease
 //
+// Use shared or exclusive and an explicit path_prefix. The empty string
+// locks the workspace. Leases span branches and default to 1800 seconds.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, lock_conflict, invalid_path, conflict,
+// idempotency_key_reuse, request_too_large.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -9345,8 +9924,11 @@ func (c *ClientWithResponses) AcquireLockWithBodyWithResponse(ctx context.Contex
 
 // AcquireLockWithResponse Acquire a workspace lease
 //
+// Use shared or exclusive and an explicit path_prefix. The empty string
+// locks the workspace. Leases span branches and default to 1800 seconds.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, lock_conflict, invalid_path, conflict,
+// idempotency_key_reuse, request_too_large.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -9394,8 +9976,13 @@ func (c *ClientWithResponses) PutObjectWithBodyWithResponse(ctx context.Context,
 
 // CreateSnapshotWithBodyWithResponse Import a verified root manifest or checkpoint a branch
 //
+// Verify root_manifest.files or checkpoint a populated branch. Set move_branch
+// and expected_generation to advance its head. The current head must be the
+// first parent when moving a nonempty branch. Omit parent_ids to inherit it.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, conflict, invalid_path, blob_missing,
+// lock_conflict, stale_fencing, lock_expired, idempotency_key_reuse,
+// request_too_large, storage_unavailable.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -9410,8 +9997,13 @@ func (c *ClientWithResponses) CreateSnapshotWithBodyWithResponse(ctx context.Con
 
 // CreateSnapshotWithResponse Import a verified root manifest or checkpoint a branch
 //
+// Verify root_manifest.files or checkpoint a populated branch. Set move_branch
+// and expected_generation to advance its head. The current head must be the
+// first parent when moving a nonempty branch. Omit parent_ids to inherit it.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, conflict, invalid_path, blob_missing,
+// lock_conflict, stale_fencing, lock_expired, idempotency_key_reuse,
+// request_too_large, storage_unavailable.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -9517,8 +10109,9 @@ func (c *ClientWithResponses) GetWorkspaceUsageWithResponse(ctx context.Context,
 
 // ListWorkstreamsWithResponse List workspace workstreams
 //
+// Page through the workstreams of one visible workspace.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -9533,8 +10126,10 @@ func (c *ClientWithResponses) ListWorkstreamsWithResponse(ctx context.Context, w
 
 // CreateWorkstreamWithBodyWithResponse Create a workstream and its default branch
 //
+// Create the workstream and its workstreams/<id>/main branch together.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, conflict, idempotency_key_reuse,
+// request_too_large.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -9549,8 +10144,10 @@ func (c *ClientWithResponses) CreateWorkstreamWithBodyWithResponse(ctx context.C
 
 // CreateWorkstreamWithResponse Create a workstream and its default branch
 //
+// Create the workstream and its workstreams/<id>/main branch together.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, conflict, idempotency_key_reuse,
+// request_too_large.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -9565,8 +10162,9 @@ func (c *ClientWithResponses) CreateWorkstreamWithResponse(ctx context.Context, 
 
 // ArchiveWorkstreamWithResponse Archive a workstream and all its branches
 //
+// Archive all branches of the workstream and keep their snapshots readable.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, rate_limited, conflict, idempotency_key_reuse.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -9673,6 +10271,20 @@ func ParseReleaseLockResponse(rsp *http.Response) (*ReleaseLockResponse, error) 
 		}
 		response.JSON410 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -9680,6 +10292,19 @@ func ParseReleaseLockResponse(rsp *http.Response) (*ReleaseLockResponse, error) 
 		}
 		response.JSONDefault = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers ReleaseLockResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil
@@ -9744,6 +10369,34 @@ func ParseBreakLockResponse(rsp *http.Response) (*BreakLockResponse, error) {
 		}
 		response.JSON410 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest RequestTooLarge
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -9751,6 +10404,19 @@ func ParseBreakLockResponse(rsp *http.Response) (*BreakLockResponse, error) {
 		}
 		response.JSONDefault = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers BreakLockResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil
@@ -9819,6 +10485,34 @@ func ParseRenewLockResponse(rsp *http.Response) (*RenewLockResponse, error) {
 		}
 		response.JSON410 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest RequestTooLarge
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -9826,6 +10520,19 @@ func ParseRenewLockResponse(rsp *http.Response) (*RenewLockResponse, error) {
 		}
 		response.JSONDefault = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers RenewLockResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil
@@ -9894,6 +10601,34 @@ func ParseTakeoverLockResponse(rsp *http.Response) (*TakeoverLockResponse, error
 		}
 		response.JSON410 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest RequestTooLarge
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -9901,6 +10636,19 @@ func ParseTakeoverLockResponse(rsp *http.Response) (*TakeoverLockResponse, error
 		}
 		response.JSONDefault = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers TakeoverLockResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil
@@ -10457,6 +11205,13 @@ func ParseRestoreSnapshotResponse(rsp *http.Response) (*RestoreSnapshotResponse,
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 410:
+		var dest Gone
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON410 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
 		var dest RequestTooLarge
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -10478,6 +11233,20 @@ func ParseRestoreSnapshotResponse(rsp *http.Response) (*RestoreSnapshotResponse,
 		}
 		response.JSON422 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -10485,6 +11254,19 @@ func ParseRestoreSnapshotResponse(rsp *http.Response) (*RestoreSnapshotResponse,
 		}
 		response.JSONDefault = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers RestoreSnapshotResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil
@@ -11311,12 +12093,40 @@ func ParseCreateBranchResponse(rsp *http.Response) (*CreateBranchResponse, error
 		}
 		response.JSON409 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 410:
-		var dest Gone
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest RequestTooLarge
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON410 = &dest
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest UnprocessableEntity
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -11325,6 +12135,19 @@ func ParseCreateBranchResponse(rsp *http.Response) (*CreateBranchResponse, error
 		}
 		response.JSONDefault = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers CreateBranchResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil
@@ -11382,12 +12205,19 @@ func ParseDeleteBranchResponse(rsp *http.Response) (*DeleteBranchResponse, error
 		}
 		response.JSON409 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 410:
-		var dest Gone
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON410 = &dest
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -11396,6 +12226,19 @@ func ParseDeleteBranchResponse(rsp *http.Response) (*DeleteBranchResponse, error
 		}
 		response.JSONDefault = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers DeleteBranchResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil
@@ -11485,6 +12328,20 @@ func ParseCreateCommitResponse(rsp *http.Response) (*CreateCommitResponse, error
 		}
 		response.JSON422 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -11492,6 +12349,19 @@ func ParseCreateCommitResponse(rsp *http.Response) (*CreateCommitResponse, error
 		}
 		response.JSONDefault = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers CreateCommitResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil
@@ -11546,19 +12416,26 @@ func ParseListLocksResponse(rsp *http.Response) (*ListLocksResponse, error) {
 		}
 		response.JSON404 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest Conflict
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest UnprocessableEntity
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON409 = &dest
+		response.JSON422 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 410:
-		var dest Gone
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON410 = &dest
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -11567,6 +12444,19 @@ func ParseListLocksResponse(rsp *http.Response) (*ListLocksResponse, error) {
 		}
 		response.JSONDefault = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers ListLocksResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil
@@ -11628,12 +12518,40 @@ func ParseAcquireLockResponse(rsp *http.Response) (*AcquireLockResponse, error) 
 		}
 		response.JSON409 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 410:
-		var dest Gone
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest RequestTooLarge
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON410 = &dest
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest UnprocessableEntity
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -11642,6 +12560,19 @@ func ParseAcquireLockResponse(rsp *http.Response) (*AcquireLockResponse, error) 
 		}
 		response.JSONDefault = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers AcquireLockResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil
@@ -11819,6 +12750,41 @@ func ParseCreateSnapshotResponse(rsp *http.Response) (*CreateSnapshotResponse, e
 		}
 		response.JSON410 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest RequestTooLarge
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest UnprocessableEntity
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -11826,6 +12792,19 @@ func ParseCreateSnapshotResponse(rsp *http.Response) (*CreateSnapshotResponse, e
 		}
 		response.JSONDefault = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers CreateSnapshotResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil
@@ -12173,19 +13152,19 @@ func ParseListWorkstreamsResponse(rsp *http.Response) (*ListWorkstreamsResponse,
 		}
 		response.JSON404 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest Conflict
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON409 = &dest
+		response.JSON429 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 410:
-		var dest Gone
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON410 = &dest
+		response.JSON503 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -12194,6 +13173,19 @@ func ParseListWorkstreamsResponse(rsp *http.Response) (*ListWorkstreamsResponse,
 		}
 		response.JSONDefault = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers ListWorkstreamsResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil
@@ -12255,12 +13247,33 @@ func ParseCreateWorkstreamResponse(rsp *http.Response) (*CreateWorkstreamRespons
 		}
 		response.JSON409 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 410:
-		var dest Gone
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest RequestTooLarge
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON410 = &dest
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -12269,6 +13282,19 @@ func ParseCreateWorkstreamResponse(rsp *http.Response) (*CreateWorkstreamRespons
 		}
 		response.JSONDefault = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers CreateWorkstreamResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil
@@ -12326,12 +13352,19 @@ func ParseArchiveWorkstreamResponse(rsp *http.Response) (*ArchiveWorkstreamRespo
 		}
 		response.JSON409 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 410:
-		var dest Gone
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON410 = &dest
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -12340,6 +13373,19 @@ func ParseArchiveWorkstreamResponse(rsp *http.Response) (*ArchiveWorkstreamRespo
 		}
 		response.JSONDefault = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers ArchiveWorkstreamResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil

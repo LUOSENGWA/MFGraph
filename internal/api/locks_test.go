@@ -38,7 +38,8 @@ func TestLeaseCredentialsAndExplicitRoot(t *testing.T) {
 	c.wantError("POST", path, `{"mode":"shared","path_prefix":"a/b"}`, nil, 409, "lock_conflict")
 	c.wantError("POST", route+"/break-glass", `{"reason":"test"}`, nil, 403, "capability_denied")
 	c.wantError("POST", route+"/renew", `{"fencing_token":999}`, hdr, 400, "invalid_request")
-	c.wantError("DELETE", route, "", nil, 409, "stale_fencing")
+	c.wantError("DELETE", route, "", nil, 400, "invalid_request")
+	c.wantError("DELETE", route, "", map[string]string{"X-MFGraph-Fencing-Token": n + "0"}, 409, "stale_fencing")
 	var renewed gen.LeaseCredential
 	c.json("POST", route+"/renew", `{"fencing_token":`+n+`,"ttl_seconds":3600}`, 200, &renewed)
 	if renewed.LockId != l.LockId || renewed.FencingToken != l.FencingToken || renewed.ExpiresAtUs <= l.ExpiresAtUs {

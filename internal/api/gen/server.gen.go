@@ -186,7 +186,9 @@ func (e TreeEntryType) Valid() bool {
 // AcquireLease defines model for AcquireLease.
 type AcquireLease struct {
 	HolderInstanceId *string `json:"holder_instance_id,omitempty"`
-	Mode             string  `json:"mode"`
+
+	// Mode shared or exclusive
+	Mode string `json:"mode"`
 
 	// PathPrefix Required. The empty string explicitly selects the entire workspace.
 	PathPrefix *string `json:"path_prefix"`
@@ -236,7 +238,7 @@ type Branch struct {
 	// HeadSnapshotId Head snapshot; null for a branch without commits.
 	HeadSnapshotId *string `json:"head_snapshot_id"`
 
-	// RefName `main`, or `workstreams/<workstream_id>/<branch_name>`.
+	// RefName Workspace branch name or `workstreams/<workstream_id>/<branch_name>`.
 	RefName string `json:"ref_name"`
 
 	// Status `active` or `archived`.
@@ -434,7 +436,9 @@ type ExplicitSnapshot struct {
 	MoveBranch         *bool         `json:"move_branch,omitempty"`
 	ParentIds          *[]ULID       `json:"parent_ids,omitempty"`
 	RootManifest       *RootManifest `json:"root_manifest,omitempty"`
-	TriggerKind        *string       `json:"trigger_kind,omitempty"`
+
+	// TriggerKind manual (default) or checkpoint
+	TriggerKind *string `json:"trigger_kind,omitempty"`
 }
 
 // FileMode 420 (0644, regular file) or 493 (0755, executable).
@@ -1118,6 +1122,9 @@ type LockId = ULID
 // Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
 type ProjectId = ULID
 
+// ReleaseFenceHeader defines model for ReleaseFenceHeader.
+type ReleaseFenceHeader = int64
+
 // RequestId defines model for RequestId.
 type RequestId = string
 
@@ -1185,8 +1192,8 @@ type ReleaseLockParams struct {
 	// XRequestId Client request ID; reused when valid, otherwise replaced.
 	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
 
-	// XMFGraphFencingToken The token issued for that lease. Renewal and release use the ID in the URL.
-	XMFGraphFencingToken *FenceHeader `json:"X-MFGraph-Fencing-Token,omitempty"`
+	// XMFGraphFencingToken The owner token of the lease identified by the URL.
+	XMFGraphFencingToken ReleaseFenceHeader `json:"X-MFGraph-Fencing-Token"`
 }
 
 // BreakLockParams defines parameters for BreakLock.
@@ -1627,7 +1634,7 @@ type ServerInterface interface {
 	// DeleteBranch Archive a non-main branch
 	// (DELETE /api/v1/workspaces/{workspace_id}/branches/{branch_id})
 	DeleteBranch(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, branchId BranchId, params DeleteBranchParams)
-	// CreateCommit Commit changes to a branch (the only way to create a snapshot)
+	// CreateCommit Commit file changes and advance a branch
 	// (POST /api/v1/workspaces/{workspace_id}/commits)
 	CreateCommit(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params CreateCommitParams)
 	// ListLocks List active leases without credentials
@@ -1719,23 +1726,27 @@ func (siw *ServerInterfaceWrapper) ReleaseLock(w http.ResponseWriter, r *http.Re
 
 	}
 
-	// ------------- Optional header parameter "X-MFGraph-Fencing-Token" -------------
+	// ------------- Required header parameter "X-MFGraph-Fencing-Token" -------------
 	if valueList, found := headers[http.CanonicalHeaderKey("X-MFGraph-Fencing-Token")]; found {
-		var XMFGraphFencingToken FenceHeader
+		var XMFGraphFencingToken ReleaseFenceHeader
 		n := len(valueList)
 		if n != 1 {
 			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-MFGraph-Fencing-Token", Count: n})
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "X-MFGraph-Fencing-Token", valueList[0], &XMFGraphFencingToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int64"})
+		err = runtime.BindStyledParameterWithOptions("simple", "X-MFGraph-Fencing-Token", valueList[0], &XMFGraphFencingToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "integer", Format: "int64"})
 		if err != nil {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-MFGraph-Fencing-Token", Err: err})
 			return
 		}
 
-		params.XMFGraphFencingToken = &XMFGraphFencingToken
+		params.XMFGraphFencingToken = XMFGraphFencingToken
 
+	} else {
+		err := fmt.Errorf("Header parameter X-MFGraph-Fencing-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-MFGraph-Fencing-Token", Err: err})
+		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -4534,6 +4545,37 @@ func (response ReleaseLock410JSONResponse) VisitReleaseLockResponse(w http.Respo
 	return err
 }
 
+type ReleaseLock429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response ReleaseLock429JSONResponse) VisitReleaseLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReleaseLock503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response ReleaseLock503JSONResponse) VisitReleaseLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ReleaseLockdefaultJSONResponse struct {
 	Body       Error
 	StatusCode int
@@ -4649,6 +4691,67 @@ func (response BreakLock410JSONResponse) VisitBreakLockResponse(w http.ResponseW
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BreakLock413JSONResponse struct{ RequestTooLargeJSONResponse }
+
+func (response BreakLock413JSONResponse) VisitBreakLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BreakLock415JSONResponse struct {
+	UnsupportedMediaTypeJSONResponse
+}
+
+func (response BreakLock415JSONResponse) VisitBreakLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BreakLock429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response BreakLock429JSONResponse) VisitBreakLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BreakLock503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response BreakLock503JSONResponse) VisitBreakLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -4778,6 +4881,67 @@ func (response RenewLock410JSONResponse) VisitRenewLockResponse(w http.ResponseW
 	return err
 }
 
+type RenewLock413JSONResponse struct{ RequestTooLargeJSONResponse }
+
+func (response RenewLock413JSONResponse) VisitRenewLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewLock415JSONResponse struct {
+	UnsupportedMediaTypeJSONResponse
+}
+
+func (response RenewLock415JSONResponse) VisitRenewLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewLock429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response RenewLock429JSONResponse) VisitRenewLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewLock503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response RenewLock503JSONResponse) VisitRenewLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RenewLockdefaultJSONResponse struct {
 	Body       Error
 	StatusCode int
@@ -4899,6 +5063,67 @@ func (response TakeoverLock410JSONResponse) VisitTakeoverLockResponse(w http.Res
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TakeoverLock413JSONResponse struct{ RequestTooLargeJSONResponse }
+
+func (response TakeoverLock413JSONResponse) VisitTakeoverLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TakeoverLock415JSONResponse struct {
+	UnsupportedMediaTypeJSONResponse
+}
+
+func (response TakeoverLock415JSONResponse) VisitTakeoverLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TakeoverLock429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response TakeoverLock429JSONResponse) VisitTakeoverLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TakeoverLock503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response TakeoverLock503JSONResponse) VisitTakeoverLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -5750,6 +5975,20 @@ func (response RestoreSnapshot409JSONResponse) VisitRestoreSnapshotResponse(w ht
 	return err
 }
 
+type RestoreSnapshot410JSONResponse struct{ GoneJSONResponse }
+
+func (response RestoreSnapshot410JSONResponse) VisitRestoreSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RestoreSnapshot413JSONResponse struct{ RequestTooLargeJSONResponse }
 
 func (response RestoreSnapshot413JSONResponse) VisitRestoreSnapshotResponse(w http.ResponseWriter) error {
@@ -5792,6 +6031,37 @@ func (response RestoreSnapshot422JSONResponse) VisitRestoreSnapshotResponse(w ht
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreSnapshot429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response RestoreSnapshot429JSONResponse) VisitRestoreSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreSnapshot503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response RestoreSnapshot503JSONResponse) VisitRestoreSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -7139,16 +7409,79 @@ func (response CreateBranch409JSONResponse) VisitCreateBranchResponse(w http.Res
 	return err
 }
 
-type CreateBranch410JSONResponse struct{ GoneJSONResponse }
+type CreateBranch413JSONResponse struct{ RequestTooLargeJSONResponse }
 
-func (response CreateBranch410JSONResponse) VisitCreateBranchResponse(w http.ResponseWriter) error {
+func (response CreateBranch413JSONResponse) VisitCreateBranchResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(410)
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBranch415JSONResponse struct {
+	UnsupportedMediaTypeJSONResponse
+}
+
+func (response CreateBranch415JSONResponse) VisitCreateBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBranch422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response CreateBranch422JSONResponse) VisitCreateBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBranch429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response CreateBranch429JSONResponse) VisitCreateBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBranch503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response CreateBranch503JSONResponse) VisitCreateBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -7258,16 +7591,33 @@ func (response DeleteBranch409JSONResponse) VisitDeleteBranchResponse(w http.Res
 	return err
 }
 
-type DeleteBranch410JSONResponse struct{ GoneJSONResponse }
+type DeleteBranch429JSONResponse struct{ RateLimitedJSONResponse }
 
-func (response DeleteBranch410JSONResponse) VisitDeleteBranchResponse(w http.ResponseWriter) error {
+func (response DeleteBranch429JSONResponse) VisitDeleteBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBranch503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response DeleteBranch503JSONResponse) VisitDeleteBranchResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(410)
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -7443,6 +7793,37 @@ func (response CreateCommit422JSONResponse) VisitCreateCommitResponse(w http.Res
 	return err
 }
 
+type CreateCommit429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response CreateCommit429JSONResponse) VisitCreateCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateCommit503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response CreateCommit503JSONResponse) VisitCreateCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateCommitdefaultJSONResponse struct {
 	Body       Error
 	StatusCode int
@@ -7539,30 +7920,49 @@ func (response ListLocks404JSONResponse) VisitListLocksResponse(w http.ResponseW
 	return err
 }
 
-type ListLocks409JSONResponse struct{ ConflictJSONResponse }
+type ListLocks422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
 
-func (response ListLocks409JSONResponse) VisitListLocksResponse(w http.ResponseWriter) error {
+func (response ListLocks422JSONResponse) VisitListLocksResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
+	w.WriteHeader(422)
 	_, err := buf.WriteTo(w)
 	return err
 }
 
-type ListLocks410JSONResponse struct{ GoneJSONResponse }
+type ListLocks429JSONResponse struct{ RateLimitedJSONResponse }
 
-func (response ListLocks410JSONResponse) VisitListLocksResponse(w http.ResponseWriter) error {
+func (response ListLocks429JSONResponse) VisitListLocksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLocks503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response ListLocks503JSONResponse) VisitListLocksResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(410)
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -7678,16 +8078,79 @@ func (response AcquireLock409JSONResponse) VisitAcquireLockResponse(w http.Respo
 	return err
 }
 
-type AcquireLock410JSONResponse struct{ GoneJSONResponse }
+type AcquireLock413JSONResponse struct{ RequestTooLargeJSONResponse }
 
-func (response AcquireLock410JSONResponse) VisitAcquireLockResponse(w http.ResponseWriter) error {
+func (response AcquireLock413JSONResponse) VisitAcquireLockResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(410)
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcquireLock415JSONResponse struct {
+	UnsupportedMediaTypeJSONResponse
+}
+
+func (response AcquireLock415JSONResponse) VisitAcquireLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcquireLock422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response AcquireLock422JSONResponse) VisitAcquireLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcquireLock429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response AcquireLock429JSONResponse) VisitAcquireLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcquireLock503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response AcquireLock503JSONResponse) VisitAcquireLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -7983,6 +8446,83 @@ func (response CreateSnapshot410JSONResponse) VisitCreateSnapshotResponse(w http
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSnapshot413JSONResponse struct{ RequestTooLargeJSONResponse }
+
+func (response CreateSnapshot413JSONResponse) VisitCreateSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSnapshot415JSONResponse struct {
+	UnsupportedMediaTypeJSONResponse
+}
+
+func (response CreateSnapshot415JSONResponse) VisitCreateSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSnapshot422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response CreateSnapshot422JSONResponse) VisitCreateSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSnapshot429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response CreateSnapshot429JSONResponse) VisitCreateSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSnapshot503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response CreateSnapshot503JSONResponse) VisitCreateSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -8570,30 +9110,33 @@ func (response ListWorkstreams404JSONResponse) VisitListWorkstreamsResponse(w ht
 	return err
 }
 
-type ListWorkstreams409JSONResponse struct{ ConflictJSONResponse }
+type ListWorkstreams429JSONResponse struct{ RateLimitedJSONResponse }
 
-func (response ListWorkstreams409JSONResponse) VisitListWorkstreamsResponse(w http.ResponseWriter) error {
+func (response ListWorkstreams429JSONResponse) VisitListWorkstreamsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
 	_, err := buf.WriteTo(w)
 	return err
 }
 
-type ListWorkstreams410JSONResponse struct{ GoneJSONResponse }
+type ListWorkstreams503JSONResponse struct{ ServiceUnavailableJSONResponse }
 
-func (response ListWorkstreams410JSONResponse) VisitListWorkstreamsResponse(w http.ResponseWriter) error {
+func (response ListWorkstreams503JSONResponse) VisitListWorkstreamsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(410)
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -8709,16 +9252,63 @@ func (response CreateWorkstream409JSONResponse) VisitCreateWorkstreamResponse(w 
 	return err
 }
 
-type CreateWorkstream410JSONResponse struct{ GoneJSONResponse }
+type CreateWorkstream413JSONResponse struct{ RequestTooLargeJSONResponse }
 
-func (response CreateWorkstream410JSONResponse) VisitCreateWorkstreamResponse(w http.ResponseWriter) error {
+func (response CreateWorkstream413JSONResponse) VisitCreateWorkstreamResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(410)
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkstream415JSONResponse struct {
+	UnsupportedMediaTypeJSONResponse
+}
+
+func (response CreateWorkstream415JSONResponse) VisitCreateWorkstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkstream429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response CreateWorkstream429JSONResponse) VisitCreateWorkstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkstream503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response CreateWorkstream503JSONResponse) VisitCreateWorkstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -8827,16 +9417,33 @@ func (response ArchiveWorkstream409JSONResponse) VisitArchiveWorkstreamResponse(
 	return err
 }
 
-type ArchiveWorkstream410JSONResponse struct{ GoneJSONResponse }
+type ArchiveWorkstream429JSONResponse struct{ RateLimitedJSONResponse }
 
-func (response ArchiveWorkstream410JSONResponse) VisitArchiveWorkstreamResponse(w http.ResponseWriter) error {
+func (response ArchiveWorkstream429JSONResponse) VisitArchiveWorkstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveWorkstream503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response ArchiveWorkstream503JSONResponse) VisitArchiveWorkstreamResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(410)
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -9018,7 +9625,7 @@ type StrictServerInterface interface {
 	// DeleteBranch Archive a non-main branch
 	// (DELETE /api/v1/workspaces/{workspace_id}/branches/{branch_id})
 	DeleteBranch(ctx context.Context, request DeleteBranchRequestObject) (DeleteBranchResponseObject, error)
-	// CreateCommit Commit changes to a branch (the only way to create a snapshot)
+	// CreateCommit Commit file changes and advance a branch
 	// (POST /api/v1/workspaces/{workspace_id}/commits)
 	CreateCommit(ctx context.Context, request CreateCommitRequestObject) (CreateCommitResponseObject, error)
 	// ListLocks List active leases without credentials
