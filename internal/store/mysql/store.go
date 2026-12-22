@@ -262,7 +262,7 @@ func (s *Store) GetBranch(ctx context.Context, tx ports.Tx, id string) (ports.Br
 	if err != nil {
 		return ports.Branch{}, err
 	}
-	b, err := scanBranch(q.QueryRowContext(ctx, `SELECT `+branchCols+` FROM branches WHERE branch_id = ?`, id))
+	b, err := scanBranch(q.QueryRowContext(ctx, `SELECT `+branchCols+` FROM branches WHERE branch_id = ?`+lockSuffix(tx), id))
 	return b, wrap(err)
 }
 

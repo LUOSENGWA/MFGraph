@@ -3,8 +3,9 @@
 package e2e
 
 import (
-	"github.com/LUOSENGWA/MFGraph/internal/api/gen"
 	"testing"
+
+	"github.com/LUOSENGWA/MFGraph/internal/api/gen"
 )
 
 func TestModuleBranchesAndCheckpoints(t *testing.T) {

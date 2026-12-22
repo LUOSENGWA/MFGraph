@@ -6,6 +6,7 @@ type Workstream struct {
 	ID, WorkspaceID, ProjectID, ScopeNodeID, Name, Owner, OwnerUID, Status string
 	Created, Updated                                                       int64
 }
+
 type WorkstreamRepo interface {
 	InsertWorkstream(context.Context, Tx, Workstream) error
 	GetWorkstream(ctx context.Context, tx Tx, id string) (Workstream, error)

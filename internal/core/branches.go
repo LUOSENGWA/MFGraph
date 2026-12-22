@@ -3,12 +3,15 @@ package core
 import (
 	"context"
 	"errors"
+
 	"github.com/LUOSENGWA/MFGraph/internal/pathx"
 	"github.com/LUOSENGWA/MFGraph/internal/ports"
 )
 
 type BranchRequest struct{ Name, FromSnapshotID, WorkstreamID string }
+
 type StreamRequest struct{ Name, ScopeNodeID string }
+
 type StreamResult struct {
 	Stream ports.Workstream
 	Branch ports.Branch
@@ -34,12 +37,17 @@ func (s *Service) eachBranch(ctx context.Context, tx ports.Tx, ws string, fn fun
 		}
 	}
 }
+
 func (s *Service) insertBranch(ctx context.Context, tx ports.Tx, p ports.Principal, ws ports.Workspace, r BranchRequest, now int64) (ports.Branch, error) {
-	b := ports.Branch{ID: s.d.IDs.NewID(), WorkspaceID: ws.ID, ProjectID: ws.ProjectID, WorkstreamID: r.WorkstreamID, Name: r.Name, RefName: r.Name, Type: "workstream", Generation: 1, Status: ports.StatusActive, CreatedAtUs: now, UpdatedAtUs: now, CreatedByRef: p.Ref, CreatedByPrincipalUID: p.PrincipalUID}
+	b := ports.Branch{
+		ID: s.d.IDs.NewID(), WorkspaceID: ws.ID, ProjectID: ws.ProjectID, WorkstreamID: r.WorkstreamID,
+		Name: r.Name, RefName: r.Name, Type: "workstream", Generation: 1, Status: ports.StatusActive,
+		CreatedAtUs: now, UpdatedAtUs: now, CreatedByRef: p.Ref, CreatedByPrincipalUID: p.PrincipalUID,
+	}
 	if r.WorkstreamID != "" {
 		w, err := s.d.Store.GetWorkstream(ctx, tx, r.WorkstreamID)
 		if err != nil {
-			return b, err
+			return b, mapErr(err, "workstream")
 		}
 		if w.WorkspaceID != ws.ID {
 			return b, notFound("workstream")
@@ -65,7 +73,7 @@ func (s *Service) insertBranch(ctx context.Context, tx ports.Tx, p ports.Princip
 	if r.FromSnapshotID != "" {
 		snap, err := s.d.Store.GetSnapshot(ctx, tx, r.FromSnapshotID)
 		if err != nil {
-			return b, err
+			return b, mapErr(err, "snapshot")
 		}
 		if snap.WorkspaceID != ws.ID {
 			return b, notFound("snapshot")
@@ -159,6 +167,7 @@ func (s *Service) CreateWorkstream(ctx context.Context, p ports.Principal, id st
 		return out, mapErr(err, "workstream")
 	})
 }
+
 func (s *Service) ListWorkstreams(ctx context.Context, p ports.Principal, id string, pg Page) ([]ports.Workstream, string, error) {
 	if _, _, err := s.access(ctx, p, id, ports.ActionWorkspaceRead); err != nil {
 		return nil, "", err
@@ -181,6 +190,7 @@ func (s *Service) ListWorkstreams(ctx context.Context, p ports.Principal, id str
 	}
 	return list, "", nil
 }
+
 func (s *Service) DeleteBranch(ctx context.Context, p ports.Principal, id, branch string) error {
 	ws, _, err := s.access(ctx, p, id, ports.ActionWorkspaceWrite)
 	if err != nil {
@@ -191,12 +201,19 @@ func (s *Service) DeleteBranch(ctx context.Context, p ports.Principal, id, branc
 	}
 	return s.archive(ctx, p, ws, branch, "", nil)
 }
+
 func (s *Service) ArchiveWorkstream(ctx context.Context, p ports.Principal, id, key string) error {
+	if err := checkID("workstream_id", id); err != nil {
+		return err
+	}
 	w, err := s.d.Store.GetWorkstream(ctx, nil, id)
 	if err != nil {
 		return mapErr(err, "workstream")
 	}
 	ws, _, err := s.access(ctx, p, w.WorkspaceID, ports.ActionWorkspaceWrite)
+	if CodeOf(err) == CodeNotFound {
+		return notFound("workstream")
+	}
 	if err != nil {
 		return err
 	}
@@ -205,6 +222,7 @@ func (s *Service) ArchiveWorkstream(ctx context.Context, p ports.Principal, id, 
 	})
 	return err
 }
+
 func (s *Service) archive(ctx context.Context, p ports.Principal, ws ports.Workspace, branch, stream string, done completer) error {
 	err := s.d.Store.WithTx(ctx, func(ctx context.Context, tx ports.Tx) error {
 		f, err := s.d.Store.Fence(ctx, tx, ws.ID, s.nowUs())
@@ -224,6 +242,9 @@ func (s *Service) archive(ctx context.Context, p ports.Principal, ws ports.Works
 			if b.Status != ports.StatusActive {
 				return nil
 			}
+			// A head move has two ordered events. Even with clock skew,
+			// deletion cannot precede either of them.
+			f.Now = max(f.Now, b.UpdatedAtUs+2)
 			if err := s.d.Store.ArchiveBranch(ctx, tx, b.ID, f.Now); err != nil {
 				return err
 			}

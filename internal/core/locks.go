@@ -17,11 +17,15 @@ type LeaseRequest struct {
 func containsPath(prefix, path string) bool {
 	return prefix == "" || prefix == path || strings.HasPrefix(path, prefix+"/")
 }
+
 func overlaps(a, b string) bool { return containsPath(a, b) || containsPath(b, a) }
+
 func lockConflict(l ports.Lease) error {
 	return newError("lock_conflict", "overlapping workspace lease", map[string]any{"lock_id": l.ID, "path_prefix": l.Prefix})
 }
-func stale() error        { return newError("stale_fencing", "this lease credential is no longer valid", nil) }
+
+func stale() error { return newError("stale_fencing", "this lease credential is no longer valid", nil) }
+
 func expiredLease() error { return newError("lock_expired", "this lease has expired", nil) }
 
 func leaseEvent(l ports.Lease, kind string) eventSpec {
@@ -169,6 +173,9 @@ func (s *Service) UpdateLease(ctx context.Context, p ports.Principal, id, op str
 		return zero, invalid("invalid lock operation")
 	}
 	ws, _, err := s.access(ctx, p, l.WorkspaceID, action)
+	if CodeOf(err) == CodeNotFound {
+		return zero, notFound("lock")
+	}
 	if err != nil {
 		return zero, err
 	}

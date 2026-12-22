@@ -2,6 +2,7 @@ package mysql
 
 import (
 	"context"
+
 	"github.com/LUOSENGWA/MFGraph/internal/ports"
 )
 
@@ -20,6 +21,7 @@ func scanWorkstream(row scanner) (w ports.Workstream, err error) {
 	err = row.Scan(&w.ID, &w.WorkspaceID, &w.ProjectID, &w.ScopeNodeID, &w.Name, &w.Owner, &w.OwnerUID, &w.Status, &w.Created, &w.Updated)
 	return w, wrap(err)
 }
+
 func (s *Store) GetWorkstream(ctx context.Context, tx ports.Tx, id string) (ports.Workstream, error) {
 	q, err := s.reader(tx)
 	if err != nil {
@@ -27,6 +29,7 @@ func (s *Store) GetWorkstream(ctx context.Context, tx ports.Tx, id string) (port
 	}
 	return scanWorkstream(q.QueryRowContext(ctx, "SELECT "+workstreamCols+" FROM workstreams WHERE workstream_id=?"+lockSuffix(tx), id))
 }
+
 func (s *Store) Workstreams(ctx context.Context, tx ports.Tx, ws, after string, limit int) ([]ports.Workstream, error) {
 	q, err := s.reader(tx)
 	if err != nil {
@@ -47,6 +50,7 @@ func (s *Store) Workstreams(ctx context.Context, tx ports.Tx, ws, after string, 
 	}
 	return out, wrap(rows.Err())
 }
+
 func (s *Store) ArchiveWorkstream(ctx context.Context, tx ports.Tx, id string, now int64) error {
 	q, err := s.writer(tx)
 	if err != nil {
@@ -55,6 +59,7 @@ func (s *Store) ArchiveWorkstream(ctx context.Context, tx ports.Tx, id string, n
 	_, err = q.ExecContext(ctx, "UPDATE workstreams SET status='archived',updated_at_us=?,version=version+1 WHERE workstream_id=? AND status='active'", now, id)
 	return wrap(err)
 }
+
 func (s *Store) ArchiveBranch(ctx context.Context, tx ports.Tx, id string, now int64) error {
 	q, err := s.writer(tx)
 	if err != nil {

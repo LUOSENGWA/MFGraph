@@ -179,6 +179,9 @@ func (s *Service) Commit(ctx context.Context, p ports.Principal, workspaceID str
 		Request     CommitRequest `json:"request"`
 	}{workspaceID, req}
 	return idempotent(ctx, s, p, RouteCommit, idemKey, hashed, func(ctx context.Context, complete completer) (CommitResult, error) {
+		if branch.Status != ports.StatusActive {
+			return CommitResult{}, newError(CodeConflict, "archived branch", nil)
+		}
 		if branch.Generation != req.ExpectedGeneration {
 			return CommitResult{}, generationConflict(branch.Generation)
 		}
@@ -475,6 +478,9 @@ func (s *Service) Restore(ctx context.Context, p ports.Principal, snapshotID str
 		Request    RestoreRequest `json:"request"`
 	}{snapshotID, req}
 	return idempotent(ctx, s, p, RouteRestore, idemKey, hashed, func(ctx context.Context, complete completer) (CommitResult, error) {
+		if branch.Status != ports.StatusActive {
+			return CommitResult{}, newError(CodeConflict, "archived branch", nil)
+		}
 		if branch.Generation != req.ExpectedGeneration {
 			return CommitResult{}, generationConflict(branch.Generation)
 		}

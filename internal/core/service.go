@@ -236,6 +236,9 @@ func mapErr(err error, what string) error {
 // not_found. In standalone mode the project is read for its owner; when the
 // host owns the projects (HostOwnsProjects) it is not read at all.
 func (s *Service) access(ctx context.Context, p ports.Principal, workspaceID string, action ports.Action) (ports.Workspace, ports.Project, error) {
+	if err := checkID("workspace_id", workspaceID); err != nil {
+		return ports.Workspace{}, ports.Project{}, err
+	}
 	ws, err := s.d.Store.GetWorkspace(ctx, nil, workspaceID)
 	if err != nil {
 		return ports.Workspace{}, ports.Project{}, mapErr(err, "workspace")

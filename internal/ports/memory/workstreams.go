@@ -2,8 +2,9 @@ package memory
 
 import (
 	"context"
-	"github.com/LUOSENGWA/MFGraph/internal/ports"
 	"sort"
+
+	"github.com/LUOSENGWA/MFGraph/internal/ports"
 )
 
 func (s *Store) InsertWorkstream(ctx context.Context, tx ports.Tx, w ports.Workstream) error {
@@ -17,6 +18,7 @@ func (s *Store) InsertWorkstream(ctx context.Context, tx ports.Tx, w ports.Works
 	st.streams[w.ID] = w
 	return nil
 }
+
 func (s *Store) GetWorkstream(ctx context.Context, tx ports.Tx, id string) (ports.Workstream, error) {
 	st, release, err := s.read(tx)
 	if err != nil {
@@ -29,6 +31,7 @@ func (s *Store) GetWorkstream(ctx context.Context, tx ports.Tx, id string) (port
 	}
 	return w, nil
 }
+
 func (s *Store) Workstreams(ctx context.Context, tx ports.Tx, ws, after string, limit int) ([]ports.Workstream, error) {
 	st, release, err := s.read(tx)
 	if err != nil {
@@ -44,22 +47,30 @@ func (s *Store) Workstreams(ctx context.Context, tx ports.Tx, ws, after string, 
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out[:min(len(out), limit)], nil
 }
+
 func (s *Store) ArchiveWorkstream(ctx context.Context, tx ports.Tx, id string, now int64) error {
 	st, err := s.write(tx)
 	if err != nil {
 		return err
 	}
-	w := st.streams[id]
+	w, ok := st.streams[id]
+	if !ok || w.Status != ports.StatusActive {
+		return nil
+	}
 	w.Status, w.Updated = "archived", now
 	st.streams[id] = w
 	return nil
 }
+
 func (s *Store) ArchiveBranch(ctx context.Context, tx ports.Tx, id string, now int64) error {
 	st, err := s.write(tx)
 	if err != nil {
 		return err
 	}
-	b := st.branches[id]
+	b, ok := st.branches[id]
+	if !ok || b.Status != ports.StatusActive {
+		return nil
+	}
 	b.Status, b.UpdatedAtUs = "archived", now
 	b.Generation++
 	st.branches[id] = b

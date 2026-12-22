@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+
 	"github.com/LUOSENGWA/MFGraph/internal/api/gen"
 	"github.com/LUOSENGWA/MFGraph/internal/core"
 	"github.com/LUOSENGWA/MFGraph/internal/ports"
@@ -19,6 +20,7 @@ func (h *handlers) CreateBranch(ctx context.Context, req gen.CreateBranchRequest
 	v, err := s.CreateBranch(ctx, p, req.WorkspaceId, core.BranchRequest{Name: b.BranchName, WorkstreamID: str(b.WorkstreamId), FromSnapshotID: str(b.FromSnapshotId)}, str(req.Params.IdempotencyKey))
 	return gen.CreateBranch201JSONResponse(branchJSON(v)), err
 }
+
 func (h *handlers) DeleteBranch(ctx context.Context, req gen.DeleteBranchRequestObject) (gen.DeleteBranchResponseObject, error) {
 	s, p, err := h.service(ctx)
 	if err != nil {
@@ -26,9 +28,11 @@ func (h *handlers) DeleteBranch(ctx context.Context, req gen.DeleteBranchRequest
 	}
 	return gen.DeleteBranch204Response{}, s.DeleteBranch(ctx, p, req.WorkspaceId, req.BranchId)
 }
+
 func streamJSON(w ports.Workstream) gen.Workstream {
 	return gen.Workstream{WorkstreamId: w.ID, WorkspaceId: w.WorkspaceID, DisplayName: w.Name, ScopeNodeId: nullable(w.ScopeNodeID), Status: w.Status, DefaultRefName: "workstreams/" + w.ID + "/main", CreatedAt: ts(w.Created), UpdatedAt: ts(w.Updated)}
 }
+
 func (h *handlers) CreateWorkstream(ctx context.Context, req gen.CreateWorkstreamRequestObject) (gen.CreateWorkstreamResponseObject, error) {
 	s, p, err := h.service(ctx)
 	if err != nil {
@@ -41,6 +45,7 @@ func (h *handlers) CreateWorkstream(ctx context.Context, req gen.CreateWorkstrea
 	v, err := s.CreateWorkstream(ctx, p, req.WorkspaceId, core.StreamRequest{Name: b.DisplayName, ScopeNodeID: str(b.ScopeNodeId)}, str(req.Params.IdempotencyKey))
 	return gen.CreateWorkstream201JSONResponse{Workstream: streamJSON(v.Stream), Branch: branchJSON(v.Branch)}, err
 }
+
 func (h *handlers) ListWorkstreams(ctx context.Context, req gen.ListWorkstreamsRequestObject) (gen.ListWorkstreamsResponseObject, error) {
 	s, p, err := h.service(ctx)
 	if err != nil {
@@ -56,6 +61,7 @@ func (h *handlers) ListWorkstreams(ctx context.Context, req gen.ListWorkstreamsR
 	}
 	return gen.ListWorkstreams200JSONResponse(out), nil
 }
+
 func (h *handlers) ArchiveWorkstream(ctx context.Context, req gen.ArchiveWorkstreamRequestObject) (gen.ArchiveWorkstreamResponseObject, error) {
 	s, p, err := h.service(ctx)
 	if err != nil {
@@ -63,6 +69,7 @@ func (h *handlers) ArchiveWorkstream(ctx context.Context, req gen.ArchiveWorkstr
 	}
 	return gen.ArchiveWorkstream204Response{}, s.ArchiveWorkstream(ctx, p, req.WorkstreamId, str(req.Params.IdempotencyKey))
 }
+
 func (h *handlers) CreateSnapshot(ctx context.Context, req gen.CreateSnapshotRequestObject) (gen.CreateSnapshotResponseObject, error) {
 	s, p, err := h.service(ctx)
 	if err != nil {
