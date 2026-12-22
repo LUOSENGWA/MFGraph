@@ -4,7 +4,7 @@
 
 REST/JSON，版本化在 `/api/v1` 下。MCP 与 CLI 都是同一 API 的薄适配器。
 
-当前接口以 [OpenAPI 契约](../../contracts/openapi.yaml) 为准。独立部署和[模块模式](../module-mode.md)均支持 M1.0a 的基础接口。0.1.1 增加了断点续传、工作区用量和权限检查。后文规划的其他接口以契约中已列出的路径为准。
+当前接口以 [OpenAPI 契约](../../contracts/openapi.yaml) 为准。独立部署和[模块模式](../module-mode.md)均支持 M1.0a 的基础接口。0.1.1 增加了断点续传、工作区用量、权限检查、工作流、分支管理、显式快照和租约。后文规划的其他接口以契约中已列出的路径为准。
 
 ## 第一个核心切片（M1.0a）
 
@@ -18,7 +18,7 @@ GET    /api/v1/workspaces/{workspace_id}          含 main_branch_id
 GET    /api/v1/workspaces/{workspace_id}/branches
 PUT    /api/v1/workspaces/{workspace_id}/objects  上传一个完整文件（暂存）
 PUT    /api/v1/objects/{workspace_id}             同一个上传，放在上传路径 /objects/ 下
-POST   /api/v1/workspaces/{workspace_id}/commits  唯一产生快照的接口
+POST   /api/v1/workspaces/{workspace_id}/commits  提交文件改动并移动分支
 GET    /api/v1/workspaces/{workspace_id}/timeline?branch_id=
 GET    /api/v1/snapshots/{snapshot_id}
 GET    /api/v1/snapshots/{snapshot_id}/tree?path=
@@ -33,14 +33,14 @@ POST   /api/v1/snapshots/{snapshot_id}/restore
 - **模块模式。** 作为宿主平台的模块进程运行时（`MFGRAPH_MODE=module`，见[模块模式](../module-mode.md)），服务监听 Unix domain socket，业务路径在 `/internal/v1/mfgraph` 下；由宿主的代理认证调用者，并通过身份头（操作者、操作者类型、项目，以及可选的"代表谁操作"）连同内部 token、必填的 `<prefix>MFGraph-Capabilities` 和可选的 `<prefix>MFGraph-Quota-Bytes` 传给模块。如果资源属于其他项目，或因其他原因对调用者不可见，模块会像处理不存在的 ID 一样返回 `404 not_found`。工作区只能建在请求所属的项目里，`/projects` 返回 404。0.1.1 的权限检查见[错误](#错误)。
 - **模块模式的就绪检查。** `/readyz` 还检查宿主的 outbox 表能否访问（不能访问时返回 503），并报告事件投递的状态：`checks.outbox` 为 `ok`；队首的事件连续失败 5 次或持续失败 5 分钟时为 `stalled`。卡住时服务仍然就绪（200），因为重启或减少流量都解决不了问题；字段 `outbox` 给出 `pending` 和 `oldest_pending_at`，卡住时还有 `stalled_since` 和 `last_error`。见[模块模式](../module-mode.md)。
 - **上传路径。** `PUT /api/v1/objects/{workspace_id}` 就是 `PUT /api/v1/workspaces/{workspace_id}/objects` 的上传（响应和错误完全相同），只是路径以 `/objects/` 开头，便于代理按路径前缀给上传单独的大小和时长限制。代理分片使用 `/uploads/` 路径。
-- **事件。** 每次改动都在自己的事务里记录[事件](../events.md)（英文）：`mfgraph.workspace_created`、`mfgraph.branch_created`、`mfgraph.commit_created`、`mfgraph.snapshot_restored`、`mfgraph.branch_updated`，带有版本化的 envelope 和由内容派生的 `event_id`。
-- **限制。** 单次上传最多 `MFGRAPH_MAX_UPLOAD_BYTES`（10 GiB；超过返回 `413 file_too_large`，带 `details.max_bytes`，读取请求体之前先按 `Content-Length` 检查）；其他请求的请求体最多 `MFGRAPH_MAX_JSON_BODY_BYTES`（16 MiB；超过返回 `413 request_too_large`，带 `details.max_bytes`，先按 `Content-Length` 检查，超出上限的部分不会被读取）；一次提交最多 `MFGRAPH_MAX_COMMIT_CHANGES` 条改动（10000）；列表每页最多 500 条（默认 50）。读取接口的文件路径放在 `path` 查询参数里（编码前最多 4096 字节；百分号编码后的中文路径可达约 12 KB，超过部分代理的上限）。
+- **事件。** 工作区、分支、快照和租约的[事件](../events.md)与对应的变更在同一事务内写入。
+- **限制。** 单次上传最多 `MFGRAPH_MAX_UPLOAD_BYTES`（10 GiB；超过返回 `413 file_too_large`，带 `details.max_bytes`，读取请求体之前先按 `Content-Length` 检查）；其他请求的请求体最多 `MFGRAPH_MAX_JSON_BODY_BYTES`（16 MiB；超过返回 `413 request_too_large`，带 `details.max_bytes`，先按 `Content-Length` 检查，超出上限的部分不会被读取）；一次提交最多 `MFGRAPH_MAX_COMMIT_CHANGES` 条改动（10000）；分页列表每页最多 500 条（默认 50）。读取接口的文件路径放在 `path` 查询参数里（编码前最多 4096 字节；百分号编码后的中文路径可达约 12 KB，超过部分代理的上限）。
 - **下载。** `GET .../file` 返回 `application/octet-stream`，带 `Content-Disposition: attachment`（文件名以 UTF-8 的 `filename*` 和 ASCII 的 `filename` 后备形式给出）、`X-Content-Type-Options: nosniff`、`ETag`；`If-None-Match` 匹配时返回 304；支持单段 `Range`（206，或 416）。存储对象缺失或损坏时，在发送任何内容之前返回 `410 blob_missing`（`missing_in_storage`）。
 - **名称。** 项目名和工作区显示名是自由文本，最多 255 字节（UTF-8），不能含控制字符、非字符、双向控制字符和不可见字符（即路径规则的禁止清单）；项目名不能为空，也不能只有空白。否则返回 `400 invalid_request`。
-- **JSON 请求体。** 所有 POST 都要发送 `Content-Type: application/json`（参数只允许 `charset=utf-8`；否则返回 `415`，错误码 `invalid_request`，`details.reason` 为 `unsupported_content_type`），请求体必须是单个 JSON 值：值后面除空白外还有内容时返回 `400 invalid_request`。
+- **JSON 请求体。** 带 JSON 请求体的 POST 需要发送 `Content-Type: application/json`（参数只允许 `charset=utf-8`；否则返回 `415`，错误码 `invalid_request`，`details.reason` 为 `unsupported_content_type`），请求体必须是单个 JSON 值：值后面除空白外还有内容时返回 `400 invalid_request`。
 - **命令行。** `mfg` 是这些接口的薄客户端：`project create`、`workspace create`、`upload`、`commit`、`log`、`ls`、`cat`、`diff`、`restore`（`mfg help`）。它读取 `MFGRAPH_URL`（`http://host:port` 或 `unix:<socket>`）、`MFGRAPH_TOKEN` 和 `MFGRAPH_API_PREFIX`，服务端返回的错误原样输出。
 
-## Workspace / 项目树
+## Workspace / 项目树（项目树和项目时间线待实现）
 
 ```text
 POST   /api/v1/workspaces
@@ -60,22 +60,32 @@ GET    /api/v1/workspaces/{workspace_id}/branches
 DELETE /api/v1/workspaces/{workspace_id}/branches/{branch_id}
 ```
 
-同一工作流内按 Unicode 大小写折叠检查分支名。创建时可提供 `from_snapshot_id`，
-省略时沿用当前工作区 main。归档保留所有 head，禁止写入。main 不允许单独删除。
-创建快照时可提交 `root_manifest.files` 数组，每项含 `path` 和 `hash`。
-也可传入 `branch_id` 记录 checkpoint。只有 `move_branch=true` 且代数匹配才移动分支。
+创建工作流时提交 `display_name` 和可选的 `scope_node_id`，服务端同时创建
+`workstreams/<id>/main`。创建分支时提交 `branch_name`，可指定 `workstream_id`、
+`from_snapshot_id`。省略起点时沿用工作区 main 当前指向的快照。
+分支名在所属工作流或工作区根范围内按 Unicode 大小写折叠检查唯一性。
+归档工作流会使其所有分支只读，历史快照仍可读取。main 不能单独删除。
 
 ## Snapshot / diff / restore
 
 ```text
 POST   /api/v1/workspaces/{id}/snapshots
 GET    /api/v1/snapshots/{id}
-GET    /api/v1/snapshots/{id}/manifest
+GET    /api/v1/snapshots/{id}/tree?path=
+GET    /api/v1/snapshots/{id}/file?path=
 GET    /api/v1/workspaces/{id}/timeline
 GET    /api/v1/snapshots/{id}/diff?base=
 POST   /api/v1/snapshots/{id}/restore
-POST   /api/v1/workspaces/{id}/promote
 ```
+
+`POST .../snapshots` 可导入 `root_manifest.files`，每项包含 `path`、`hash` 和可选的
+`mode`、`size_bytes`。服务端验证文件内容及可选的 `root_tree_hash`。导入时可以
+不指定分支。只想保存当前状态时，提交非空分支的 `branch_id`，将 `trigger_kind`
+设为 `checkpoint`，省略 `root_manifest`。默认触发类型为 `manual`。
+
+默认保留分支指向。只有设置 `move_branch=true` 并提供匹配的 `expected_generation`
+才会移动分支。省略 `parent_ids` 会继承当前 head。移动非空分支时，首个父快照
+必须是当前 head。先记录 `snapshot_created`，移动分支时再记录 `branch_updated`。
 
 ## 上传
 
@@ -129,9 +139,21 @@ DELETE /api/v1/locks/{lock_id}
 POST   /api/v1/locks/{lock_id}/break-glass
 ```
 
-租约在整个工作区跨分支生效，默认 30 分钟。写入重叠路径时携带
-`X-MFGraph-Lock-Id` 和 `X-MFGraph-Fencing-Token`。接管和强制释放需要 admin
-及操作理由。列表和事件均不返回凭据。
+租约跨分支生效，由数据库计时。申请时必须显式传 `path_prefix`，空字符串
+`""` 表示整个工作区。前缀按 NFC 规范化，按完整路径段判断是否重叠。
+`shared` 可与其他共享租约共存，`exclusive` 与相同、祖先或后代路径上的任何租约互斥。
+默认有效期 1800 秒，可通过正整数 `ttl_seconds` 指定。
+
+提交、恢复、显式快照和完成上传遇到受保护的路径时，请同时传
+`X-MFGraph-Lock-Id` 和 `X-MFGraph-Fencing-Token`。每次写入只允许一对凭据。
+需要不同租约时拆分请求。没有重叠租约时可以省略这两个头。缺少所需的租约时
+返回 `409 lock_conflict`，含冲突的 `lock_id` 和 `path_prefix`。错误或已撤销的
+凭据返回 `409 stale_fencing`，持有者出示已过期的凭据返回 `410 lock_expired`。
+完成上传遇到冲突时，先取得有效凭据，再用相同分片清单重试。冻结后仍会在结算前复查。
+
+续租时用请求头或 JSON 字段 `fencing_token` 传入原令牌，两处同时传值时必须一致。
+释放时必须传令牌头，缺失返回 400。用原凭据重复释放返回 204。接管和强制释放
+需要 admin 和非空的 `reason`。接管会发放新的锁 ID 和令牌。列表和事件均不含令牌。
 
 ## Merge（可选模块）
 
@@ -158,7 +180,7 @@ X-Correlation-Id: <optional>
 
 ## 错误
 
-所有错误都使用同一种扁平结构：`{"code": "...", "message": "...", "request_id": "...", "details": {...}}`。错误码：`invalid_request`（400）、`unauthenticated`（401）、`capability_denied` 或 `forbidden`（403）、`not_found`（404）、`conflict` 与 `idempotency_key_reuse`（409）、`upload_expired` 与 `blob_missing`（410）、`precondition_failed`（412）、`quota_exceeded`、`file_too_large` 与 `request_too_large`（413）、`invalid_path` 与 `unsupported_format`（422）、`rate_limited`（429）、`internal`（500）、`not_implemented`（501）、`storage_unavailable` 与 `db_unavailable`（503）。
+所有错误都使用同一种扁平结构：`{"code": "...", "message": "...", "request_id": "...", "details": {...}}`。错误码：`invalid_request`（400）、`unauthenticated`（401）、`capability_denied` 或 `forbidden`（403）、`not_found`（404）、`conflict`、`idempotency_key_reuse`、`lock_conflict` 与 `stale_fencing`（409）、`upload_expired`、`blob_missing` 与 `lock_expired`（410）、`precondition_failed`（412）、`quota_exceeded`、`file_too_large` 与 `request_too_large`（413）、`invalid_path` 与 `unsupported_format`（422）、`rate_limited`（429）、`internal`（500）、`not_implemented`（501）、`storage_unavailable` 与 `db_unavailable`（503）。
 
 [0.1.1 模块升级契约](../module-mode.md#upgrade-contract-for-011)规定按以下顺序检查。
 

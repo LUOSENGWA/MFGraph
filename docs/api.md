@@ -4,7 +4,7 @@
 
 REST/JSON, versioned under `/api/v1`. MCP and CLI are thin adapters over the same API.
 
-The [OpenAPI contract](../contracts/openapi.yaml) lists the implemented routes for standalone and [module](module-mode.md) deployments. The 0.1.1 upload and usage endpoints extend the M1.0a routes below. Other planned v1 operations become available when they appear in the contract.
+The [OpenAPI contract](../contracts/openapi.yaml) lists the implemented routes for standalone and [module](module-mode.md) deployments. Version 0.1.1 extends the M1.0a routes with resumable uploads, usage, workstreams, branches, explicit snapshots and leases. Other planned v1 operations become available when they appear in the contract.
 
 ## The first core slice (M1.0a)
 
@@ -18,7 +18,7 @@ GET    /api/v1/workspaces/{workspace_id}          includes main_branch_id
 GET    /api/v1/workspaces/{workspace_id}/branches
 PUT    /api/v1/workspaces/{workspace_id}/objects  upload one whole file (staged)
 PUT    /api/v1/objects/{workspace_id}             the same upload, under the upload path /objects/
-POST   /api/v1/workspaces/{workspace_id}/commits  the only way to create a snapshot
+POST   /api/v1/workspaces/{workspace_id}/commits  commit changes and move a branch
 GET    /api/v1/workspaces/{workspace_id}/timeline?branch_id=
 GET    /api/v1/snapshots/{snapshot_id}
 GET    /api/v1/snapshots/{snapshot_id}/tree?path=
@@ -33,14 +33,14 @@ POST   /api/v1/snapshots/{snapshot_id}/restore
 - **Module mode.** As a module process of a host platform (`MFGRAPH_MODE=module`, [module mode](module-mode.md)) the server listens on a Unix domain socket below `/internal/v1/mfgraph`; the host's proxy authenticates callers and passes identity headers (actor, actor type, project, optionally the actor acted for) along with the internal token, required `<prefix>MFGraph-Capabilities` and optional `<prefix>MFGraph-Quota-Bytes`. If a resource belongs to another project or is otherwise hidden from the caller, the module returns `404 not_found`, just as it does for an unknown ID. A workspace can only be created in the request's project, and `/projects` returns 404. See [Errors](#errors) for the 0.1.1 capability checks.
 - **Readiness in module mode.** `/readyz` also checks that the host's outbox table can be reached (503 otherwise) and reports the delivery of events to it: `checks.outbox` is `ok`, or `stalled` when the event at the head of the queue failed 5 times in a row or for 5 minutes. A stall leaves the server ready (200), because restarting it or sending it less traffic would not help; the field `outbox` has `pending` and `oldest_pending_at`, and when stalled `stalled_since` and `last_error`. See [module mode](module-mode.md).
 - **Upload path.** `PUT /api/v1/objects/{workspace_id}` is the upload of `PUT /api/v1/workspaces/{workspace_id}/objects` (same responses and errors) under a path that starts with `/objects/`, so that a proxy can give uploads their own size and time limits by path prefix. Relay parts use `/uploads/`.
-- **Events.** Every change records [events](events.md) (`mfgraph.workspace_created`, `mfgraph.branch_created`, `mfgraph.commit_created`, `mfgraph.snapshot_restored`, `mfgraph.branch_updated`) in its own transaction, with a versioned envelope and an `event_id` derived from the content.
-- **Limits.** One upload is at most `MFGRAPH_MAX_UPLOAD_BYTES` (10 GiB; `413 file_too_large` with `details.max_bytes`, checked against `Content-Length` before the body is read); the body of any other request is at most `MFGRAPH_MAX_JSON_BODY_BYTES` (16 MiB; `413 request_too_large` with `details.max_bytes`, checked against `Content-Length` first and never read beyond the limit); one commit has at most `MFGRAPH_MAX_COMMIT_CHANGES` changes (10,000); lists return at most 500 items per page (default 50). File paths of reads travel in the `path` query parameter (at most 4096 bytes before encoding; a percent-encoded CJK path can reach about 12 KB, more than some proxies accept).
+- **Events.** Workspace, branch, snapshot and lease [events](events.md) are written in the same transaction as their corresponding changes.
+- **Limits.** One upload is at most `MFGRAPH_MAX_UPLOAD_BYTES` (10 GiB; `413 file_too_large` with `details.max_bytes`, checked against `Content-Length` before the body is read); the body of any other request is at most `MFGRAPH_MAX_JSON_BODY_BYTES` (16 MiB; `413 request_too_large` with `details.max_bytes`, checked against `Content-Length` first and never read beyond the limit); one commit has at most `MFGRAPH_MAX_COMMIT_CHANGES` changes (10,000); paginated lists return at most 500 items per page (default 50). File paths of reads travel in the `path` query parameter (at most 4096 bytes before encoding; a percent-encoded CJK path can reach about 12 KB, more than some proxies accept).
 - **Downloads.** `GET .../file` returns `application/octet-stream` with `Content-Disposition: attachment` (the file name as `filename*` in UTF-8 and as an ASCII `filename` fallback), `X-Content-Type-Options: nosniff`, `ETag`, `304` for a matching `If-None-Match`, and one `Range` (206, or 416). A missing or damaged stored object gives `410 blob_missing` (`missing_in_storage`) before anything is sent.
 - **Names.** A project name and a workspace display name are free text of at most 255 bytes (UTF-8) without control characters, noncharacters, bidi controls or invisible characters (the disallowed list of the path rules); a project name must not be empty or only white space. Otherwise `400 invalid_request`.
-- **JSON bodies.** Every POST sends `Content-Type: application/json` (no parameter but `charset=utf-8`; otherwise `415`, code `invalid_request`, `details.reason` = `unsupported_content_type`), and its body is a single JSON value: anything but white space after it gives `400 invalid_request`.
+- **JSON bodies.** A POST with a JSON body sends `Content-Type: application/json` (no parameter but `charset=utf-8`; otherwise `415`, code `invalid_request`, `details.reason` = `unsupported_content_type`), and its body is a single JSON value: anything but white space after it gives `400 invalid_request`.
 - **Command line.** `mfg` is a thin client of these endpoints: `project create`, `workspace create`, `upload`, `commit`, `log`, `ls`, `cat`, `diff`, `restore` (`mfg help`). It reads `MFGRAPH_URL` (`http://host:port` or `unix:<socket>`), `MFGRAPH_TOKEN` and `MFGRAPH_API_PREFIX` and prints the server's error responses as received.
 
-## Workspace / project tree
+## Workspace / project tree (project tree and project timeline planned)
 
 ```text
 POST   /api/v1/workspaces
@@ -60,24 +60,37 @@ GET    /api/v1/workspaces/{workspace_id}/branches
 DELETE /api/v1/workspaces/{workspace_id}/branches/{branch_id}
 ```
 
-Branch names are unique after Unicode case folding within a workstream.
-Branches start at `from_snapshot_id` or the current workspace main. Archival
-retains every head and blocks writes. Main cannot be deleted individually.
-Create an explicit snapshot with a `root_manifest.files` array of `path` and
-`hash` entries or checkpoint a `branch_id`. Moving a branch requires both
-`move_branch=true` and a matching `expected_generation`.
+Create a workstream with `display_name` and an optional `scope_node_id`.
+The response includes its new `workstreams/<id>/main` branch. A branch
+requires `branch_name` and optionally `workstream_id` and `from_snapshot_id`.
+By default it starts at the workspace main head. Names are unique after
+Unicode case folding within each workstream or the workspace root.
+Archiving a workstream makes all its branches read-only and keeps their
+snapshots readable. Main cannot be deleted individually.
 
 ## Snapshot / diff / restore
 
 ```text
 POST   /api/v1/workspaces/{id}/snapshots
 GET    /api/v1/snapshots/{id}
-GET    /api/v1/snapshots/{id}/manifest
+GET    /api/v1/snapshots/{id}/tree?path=
+GET    /api/v1/snapshots/{id}/file?path=
 GET    /api/v1/workspaces/{id}/timeline
 GET    /api/v1/snapshots/{id}/diff?base=
 POST   /api/v1/snapshots/{id}/restore
-POST   /api/v1/workspaces/{id}/promote
 ```
+
+Use `POST .../snapshots` to import `root_manifest.files`. Each entry contains
+`path`, `hash` and optionally `mode` and `size_bytes`. The server verifies the
+content and optional `root_tree_hash`. A manifest can be imported without a
+branch. To checkpoint an existing head, supply its `branch_id`, set
+`trigger_kind` to `checkpoint` and omit `root_manifest`. The default trigger
+is `manual`.
+
+The head stays in place unless `move_branch=true` and `expected_generation`
+matches. Omitting `parent_ids` inherits the current head. When moving a
+nonempty branch, its head must be the first parent. The server records
+`snapshot_created` followed by `branch_updated` only if the branch moves.
 
 ## Upload
 
@@ -143,9 +156,27 @@ DELETE /api/v1/locks/{lock_id}
 POST   /api/v1/locks/{lock_id}/break-glass
 ```
 
-Leases span branches and default to 30 minutes. Supply `X-MFGraph-Lock-Id`
-and `X-MFGraph-Fencing-Token` on overlapping writes. Takeover and forced
-release require admin and an audit reason. Listings and events omit credentials.
+Leases span branches and expire by the database clock. Always supply
+`path_prefix` on acquisition. An explicit `""` covers the workspace. Prefixes
+are NFC-normalized and match whole path segments. Shared leases may overlap.
+An exclusive lease conflicts with any equal, ancestor or descendant lease.
+Set a positive `ttl_seconds` to override the default of 1800 seconds.
+
+For commits, restores, explicit snapshots and upload completion, send
+`X-MFGraph-Lock-Id` and `X-MFGraph-Fencing-Token` together on protected paths.
+Use one pair per request. Split writes that require different leases.
+Clients may omit both headers when no lease overlaps. An uncredentialed
+conflict returns `409 lock_conflict` with `lock_id` and `path_prefix`.
+Wrong or revoked credentials return `409 stale_fencing`. An owner presenting
+an expired lease receives `410 lock_expired`. Retry a blocked completion
+with a valid lease and the same part manifest. The server rechecks the
+lease before settlement even if the parts were already frozen.
+
+Renew with the token header or the JSON field `fencing_token`. If both are
+present they must match. Release requires the token header (400 if absent).
+Repeating release with the original credentials returns 204. Takeover and
+forced release require admin and a nonblank `reason`. Takeover issues a
+new lock ID and token. Listings and events omit tokens.
 
 ## Merge (optional module)
 
@@ -172,7 +203,7 @@ X-Correlation-Id: <optional>
 
 ## Errors
 
-Every error has one flat body: `{"code": "...", "message": "...", "request_id": "...", "details": {...}}`. Codes: `invalid_request` (400), `unauthenticated` (401), `capability_denied` or `forbidden` (403), `not_found` (404), `conflict` and `idempotency_key_reuse` (409), `upload_expired` and `blob_missing` (410), `precondition_failed` (412), `quota_exceeded`, `file_too_large` and `request_too_large` (413), `invalid_path` and `unsupported_format` (422), `rate_limited` (429), `internal` (500), `not_implemented` (501), `storage_unavailable` and `db_unavailable` (503).
+Every error has one flat body: `{"code": "...", "message": "...", "request_id": "...", "details": {...}}`. Codes: `invalid_request` (400), `unauthenticated` (401), `capability_denied` or `forbidden` (403), `not_found` (404), `conflict`, `idempotency_key_reuse`, `lock_conflict` and `stale_fencing` (409), `upload_expired`, `blob_missing` and `lock_expired` (410), `precondition_failed` (412), `quota_exceeded`, `file_too_large` and `request_too_large` (413), `invalid_path` and `unsupported_format` (422), `rate_limited` (429), `internal` (500), `not_implemented` (501), `storage_unavailable` and `db_unavailable` (503).
 
 The [0.1.1 module upgrade contract](module-mode.md#upgrade-contract-for-011) specifies these checks in order.
 
