@@ -124,8 +124,6 @@ type branchCreatedData struct {
 	Generation  int64  `json:"generation"`
 }
 
-// eventData lists the data of every event this version emits
-// including explicit checkpoints.
 type projectCreatedData struct {
 	ID         string   `json:"project_commit_id"`
 	Parent     *string  `json:"parent_commit_id"`
@@ -144,6 +142,7 @@ type operationData struct {
 	Counts   restoreCounts `json:"counts"`
 }
 
+// eventData lists the data of every event this version emits.
 var eventData = map[string]any{
 	ports.EventProjectCommitCreated:    projectCreatedData{},
 	ports.EventProjectRestoreCompleted: operationData{},
@@ -185,6 +184,8 @@ type lockExpiredData struct {
 // The scope is the project and the key identifies the workspace, branch,
 // snapshot or lease. Version is the branch generation (the next generation
 // on archival), the lease token or 1 for workspace and snapshot events.
+// A project commit uses its ID and entry count. A restore result uses the
+// operation ID, terminal status and counts so identical outcomes deduplicate.
 func eventID(kind, projectID, key string, version int64) string {
 	sum := sha256.Sum256([]byte("mfgraph\n" + kind + "\n" + projectID + "\n" + key + "\n" + strconv.FormatInt(version, 10)))
 	return hex.EncodeToString(sum[:])

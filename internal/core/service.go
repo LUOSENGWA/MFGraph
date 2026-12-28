@@ -236,6 +236,27 @@ func mapErr(err error, what string) error {
 // not_found. In standalone mode the project is read for its owner; when the
 // host owns the projects (HostOwnsProjects) it is not read at all.
 func (s *Service) access(ctx context.Context, p ports.Principal, workspaceID string, action ports.Action) (ports.Workspace, ports.Project, error) {
+	ws, proj, err := s.authorizeWorkspace(ctx, p, workspaceID, action)
+	if err != nil {
+		return ports.Workspace{}, ports.Project{}, err
+	}
+	if err := s.requireBackend(ws); err != nil {
+		return ports.Workspace{}, ports.Project{}, err
+	}
+	return ws, proj, nil
+}
+
+func (s *Service) requireBackend(ws ports.Workspace) error {
+	if b := s.backend(ws); b.Objects == nil || b.Trees == nil {
+		return mapErr(ports.ErrStorageUnavailable, "workspace storage backend")
+	}
+	return nil
+}
+
+// Project history and operation status are metadata. A temporarily unavailable
+// backend should fail its own restore entry after authorization, without
+// hiding the operation or preventing other authorized members from running.
+func (s *Service) authorizeWorkspace(ctx context.Context, p ports.Principal, workspaceID string, action ports.Action) (ports.Workspace, ports.Project, error) {
 	if err := checkID("workspace_id", workspaceID); err != nil {
 		return ports.Workspace{}, ports.Project{}, err
 	}
@@ -253,9 +274,6 @@ func (s *Service) access(ctx context.Context, p ports.Principal, workspaceID str
 		WorkspaceID: ws.ID, OwnerRef: proj.OwnerRef}
 	if err := s.check(ctx, p, action, res, "workspace"); err != nil {
 		return ports.Workspace{}, ports.Project{}, err
-	}
-	if b := s.backend(ws); b.Objects == nil || b.Trees == nil {
-		return ports.Workspace{}, ports.Project{}, mapErr(ports.ErrStorageUnavailable, "workspace storage backend")
 	}
 	return ws, proj, nil
 }

@@ -36,7 +36,7 @@ func (s *Service) projectAccess(ctx context.Context, p ports.Principal, id strin
 	return s.checkProject(ctx, p, action, proj)
 }
 func (s *Service) member(ctx context.Context, p ports.Principal, project, ws string, action ports.Action) (ports.Workspace, error) {
-	v, _, err := s.access(ctx, p, ws, action)
+	v, _, err := s.authorizeWorkspace(ctx, p, ws, action)
 	if err != nil {
 		return v, err
 	}
@@ -100,15 +100,9 @@ func (s *Service) resolveEntries(ctx context.Context, p ports.Principal, project
 		if !isULID(e.SnapshotID) {
 			return nil, invalid("a snapshot_id is required for every entry")
 		}
-		snap, err := s.d.Store.GetSnapshot(ctx, nil, e.SnapshotID)
-		if errors.Is(err, ports.ErrNotFound) {
-			return nil, newError("snapshot_missing", "the requested snapshot is missing", nil)
-		}
+		snap, err := s.projectSnapshot(ctx, nil, project, e.WorkspaceID, e.SnapshotID)
 		if err != nil {
-			return nil, mapErr(err, "snapshot")
-		}
-		if snap.WorkspaceID != e.WorkspaceID || snap.ProjectID != project {
-			return nil, notFound("snapshot")
+			return nil, err
 		}
 		if b.ID == "" {
 			e.BranchID, e.RefName = snap.BranchID, snap.RefName
@@ -268,22 +262,28 @@ type ProjectChanges struct {
 	Truncated               bool
 }
 
-func (s *Service) projectRoot(ctx context.Context, ws, id string) (contenthash.Hash, error) {
+func (s *Service) projectSnapshot(ctx context.Context, tx ports.Tx, project, ws, id string) (ports.Snapshot, error) {
+	v, err := s.d.Store.GetSnapshot(ctx, tx, id)
+	if errors.Is(err, ports.ErrNotFound) {
+		return ports.Snapshot{}, newError("snapshot_missing", "snapshot unavailable", nil)
+	}
+	if err != nil {
+		return ports.Snapshot{}, mapErr(err, "snapshot")
+	}
+	if v.ProjectID != project || v.WorkspaceID != ws {
+		return ports.Snapshot{}, notFound("snapshot")
+	}
+	return v, nil
+}
+
+func (s *Service) projectRoot(ctx context.Context, ws ports.Workspace, id string) (contenthash.Hash, error) {
 	if id == "" {
 		return tree.EmptyRoot, nil
 	}
-	v, err := s.d.Store.GetSnapshot(ctx, nil, id)
-	if errors.Is(err, ports.ErrNotFound) {
-		return tree.EmptyRoot, newError("snapshot_missing", "snapshot unavailable", nil)
-	}
-	if err != nil {
-		return tree.EmptyRoot, mapErr(err, "snapshot")
-	}
-	if v.WorkspaceID != ws {
-		return tree.EmptyRoot, notFound("snapshot")
-	}
-	return v.RootTreeHash, nil
+	v, err := s.projectSnapshot(ctx, nil, ws.ProjectID, ws.ID, id)
+	return v.RootTreeHash, err
 }
+
 func (s *Service) ProjectDiff(ctx context.Context, p ports.Principal, project, from, to string, limit int) (ProjectChanges, error) {
 	var out ProjectChanges
 	limit, err := (Page{Limit: limit}).limit()
@@ -331,11 +331,11 @@ func (s *Service) ProjectDiff(ctx context.Context, p ports.Principal, project, f
 		if err != nil {
 			return ProjectChanges{}, err
 		}
-		left, err := s.projectRoot(ctx, ws.ID, v.From)
+		left, err := s.projectRoot(ctx, ws, v.From)
 		if err != nil {
 			return ProjectChanges{}, err
 		}
-		right, err := s.projectRoot(ctx, ws.ID, v.To)
+		right, err := s.projectRoot(ctx, ws, v.To)
 		if err != nil {
 			return ProjectChanges{}, err
 		}
@@ -347,7 +347,7 @@ func (s *Service) ProjectDiff(ctx context.Context, p ports.Principal, project, f
 		} else {
 			v.Files, v.Truncated, err = tree.Diff(ctx, s.getter(ws), left, right, nil, limit)
 			if err != nil {
-				return ProjectChanges{}, mapErr(err, "tree")
+				return ProjectChanges{}, projectTreeError(err)
 			}
 			limit -= len(v.Files)
 		}
