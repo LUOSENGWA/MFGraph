@@ -121,6 +121,13 @@ For `POST /workspaces`, `project_id` must match `<prefix>Project` or the
 module returns 404. The host is responsible for checking that the project
 exists. `/projects` and `/projects/{project_id}` return 404 for every method.
 
+Project commits, timeline, diff, restore and restore operations are available
+under the scoped project ID. See [project history](api.md#project-history-restore-and-pins).
+Read access covers history, operation status and active pins. Creating a
+project commit, restoring and retrying require read and write. Every
+selected workspace must belong to the authorized project. A pin never
+changes that scope. Releasing another actor's pin requires admin access.
+
 The actor type is stored next to every actor reference MFGraph records
 (`author_type`, `on_behalf_of_type` of snapshots, `owner_type` of
 workspaces). An `Idempotency-Key` is replayed only to the actor that used it,
@@ -174,8 +181,8 @@ VALUES (?, 'mfgraph', ?, 'project', ?, ?, ?, ?, 'pending', 0, ?, ?, ?)
   project; `actor_type` and `actor_id` the actor, complete; `payload_json`
   the envelope; `created_at` the time of the change and `available_at`,
   `updated_at` the time of the insert, all UTC `DATETIME(6)`.
-- Order: the forwarder delivers one event at a time, in outbox order (the
-  time column, then the row ID), stops at the first event it cannot deliver
+- The forwarder drains legacy rows with a null position first, then follows
+  the committed outbox sequence. It stops at the first event it cannot deliver
   and starts with it again next time; it never skips one by itself.
   - Within one branch, events arrive in the order of its generations: a
     change of a branch is recorded at least 2 µs after the previous one,
@@ -240,7 +247,7 @@ in a row or for 5 minutes:
   `outbox`: `pending`, `oldest_pending_at`, `stalled_since`, `last_error`;
 - in the module's schema:
   `SELECT event_id, event_type, retry_count, created_at_us FROM outbox_events
-  WHERE status = 'pending' ORDER BY created_at_us, event_id LIMIT 10`.
+  WHERE status = 'pending' ORDER BY id, created_at_us, event_id LIMIT 10`.
 
 **Common causes.**
 

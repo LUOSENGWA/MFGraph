@@ -29,7 +29,7 @@ MFGraph v1 targets one SQL dialect: **MySQL-compatible** (MySQL 8.0+, OceanBase 
 | `derived_artifacts` | thumbnails/proxies/text (not canonical) |
 | `workspace_usage` | quota ledger |
 | `gc_state` | GC watermark and mutex per workspace |
-| `outbox_events` | at-least-once event delivery |
+| `outbox_events` / `outbox_sequence` | event rows and the last committed sequence position |
 | `idempotency_keys` | API idempotency |
 | `schema_migrations` | migration bookkeeping |
 | `merge_operations` / `merge_conflicts` | optional merge module |
@@ -94,6 +94,6 @@ original order. For rollback, disable automatic migration and read old data only
 
 Applied files are immutable: the runner records a SHA-256 per file in `schema_migrations(component, version, checksum, applied_at_us)` and refuses to continue when it changes. A later migration may also extend an existing table with `ALTER TABLE ... ADD COLUMN` (nullable) or `ADD KEY`, one per statement; a statement whose column or index exists is skipped, so an interrupted run can be repeated.
 
-The repositories (`internal/store/mysql`) use only what MySQL 8.0 and seekdb share: no CTEs, window functions, JSON functions, `SKIP LOCKED`/`NOWAIT`, `RETURNING` or generated columns; keyset pagination instead of `OFFSET`; VARBINARY values are passed and read as bytes. A commit moves the branch head with `UPDATE branches SET head_snapshot_id = ?, generation = generation + 1 ... WHERE branch_id = ? AND workspace_id = ? AND generation = ?` in the transaction that inserts the snapshot and its outbox events. An outbox row keeps its own ULID in `event_id`, the event kind in `event_type` and the [event envelope](events.md) (with the derived 64-digit event ID) in `payload_json`; in module mode the forwarder reads the pending rows by `(created_at_us, event_id)` and marks them `published`. An operator may set a row that can never be delivered to `skipped` by hand ([module mode](module-mode.md#a-stalled-forwarder)): the forwarder reads only `pending` rows, and the skipped row stays in the table.
+The repositories (`internal/store/mysql`) use only what MySQL 8.0 and seekdb share: no CTEs, window functions, JSON functions, `SKIP LOCKED`/`NOWAIT`, `RETURNING` or generated columns; keyset pagination instead of `OFFSET`; VARBINARY values are passed and read as bytes. A commit moves the branch head with `UPDATE branches SET head_snapshot_id = ?, generation = generation + 1 ... WHERE branch_id = ? AND workspace_id = ? AND generation = ?` in the transaction that inserts the snapshot and its outbox events. An outbox row keeps its own ULID in `event_id`, the event kind in `event_type` and the [event envelope](events.md) (with the derived 64-digit event ID) in `payload_json`; in module mode the forwarder reads the pending rows by `(id, created_at_us, event_id)` with legacy null IDs first and marks them `published`. An operator may set a row that can never be delivered to `skipped` by hand ([module mode](module-mode.md#a-stalled-forwarder)): the forwarder reads only `pending` rows, and the skipped row stays in the table.
 
 Use expand/contract; never combine destructive DDL and code switch in one release.

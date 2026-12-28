@@ -40,14 +40,64 @@ POST   /api/v1/snapshots/{snapshot_id}/restore
 - **JSON bodies.** A POST with a JSON body sends `Content-Type: application/json` (no parameter but `charset=utf-8`; otherwise `415`, code `invalid_request`, `details.reason` = `unsupported_content_type`), and its body is a single JSON value: anything but white space after it gives `400 invalid_request`.
 - **Command line.** `mfg` is a thin client of these endpoints: `project create`, `workspace create`, `upload`, `commit`, `log`, `ls`, `cat`, `diff`, `restore` (`mfg help`). It reads `MFGRAPH_URL` (`http://host:port` or `unix:<socket>`), `MFGRAPH_TOKEN` and `MFGRAPH_API_PREFIX` and prints the server's error responses as received.
 
-## Workspace / project tree (project tree and project timeline planned)
+## Project history, restore and pins
 
 ```text
 POST   /api/v1/workspaces
 GET    /api/v1/workspaces/{id}
-GET    /api/v1/projects/{project_id}/tree
+POST   /api/v1/projects/{project_id}/commits
+GET    /api/v1/projects/{project_id}/commits
+GET    /api/v1/projects/{project_id}/commits/{commit_id}
 GET    /api/v1/projects/{project_id}/timeline
+GET    /api/v1/projects/{project_id}/diff?from={commit_id}&to={commit_id}
+POST   /api/v1/projects/{project_id}/restore
+GET    /api/v1/projects/{project_id}/restore-operations/{operation_id}
+POST   /api/v1/projects/{project_id}/restore-operations/{operation_id}/retry
+POST   /api/v1/snapshots/{snapshot_id}/pin
+GET    /api/v1/snapshots/{snapshot_id}/pins
+DELETE /api/v1/pins/{pin_id}
 ```
+
+Create a commit with a `message` and one `entries` item per selected
+workspace. Supply `workspace_id`, `snapshot_id` and optionally `branch_id`,
+`ref_name` or `project_node_id`. A commit stores references. File bytes
+and branch heads stay in place. The project's `main` ref starts at generation
+zero. Send `expected_generation` or `parent_commit_id` to protect a particular
+base. After a `409 project_ref_conflict`, read the new head before deciding
+whether to submit a new commit.
+
+With `auto_heads: true`, each entry may omit its snapshot to sample the
+specified branch or its workspace's main branch. Omit `entries` to sample
+all active workspaces. Such a commit has `consistency: observed`.
+`as_of_event_seq` is the committed event position after sampling. Workspace
+heads can change between reads.
+
+The list and timeline return newest commits first. Entries contain just
+workspace and snapshot IDs. Fetch the commit for full details. Follow
+`next_cursor` until absent. A page can end early after 4,096 references
+and never splits a single commit. Diff reports added, removed, changed
+and unchanged members. The file limit is shared across workspaces. Check
+`truncated` on the result and individual members. Diff returns metadata only.
+
+Send `project_commit_id` and optionally `workspaces` to restore. Omitting
+`workspaces` selects every entry. Supply a nonempty list of distinct IDs
+for a subset. Null, unknown and repeated fields are rejected. All selected
+members must be readable and writable before an operation is created.
+A lease proof applies only to its workspace. Each branch update rechecks
+the lease and generation and saves a `pre_restore` snapshot of the previous
+head. The project ref stays in place.
+
+Inspect `status` and `entries` even after HTTP 200. A missing snapshot or
+object can fail a member with `snapshot_missing` or `blob_missing`.
+Completed work survives other failures. After a disconnect, repeat the same
+body and `Idempotency-Key` to resume pending work. For `partial` or `failed`,
+inspect current heads, resolve conflicts and POST to `/retry` without a body
+using a new key. Only failed entries receive fresh branch generations.
+
+Pin a snapshot with a nonblank `reason` (up to 255 UTF-8 bytes) and optional
+future RFC 3339 `expires_at`. Active pins retain snapshots without granting
+access. Listing requires read access. Creating or releasing one's own pin
+requires write access. Releasing another actor's pin requires admin access.
 
 ## Workstream / branch
 

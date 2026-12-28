@@ -40,14 +40,55 @@ POST   /api/v1/snapshots/{snapshot_id}/restore
 - **JSON 请求体。** 带 JSON 请求体的 POST 需要发送 `Content-Type: application/json`（参数只允许 `charset=utf-8`；否则返回 `415`，错误码 `invalid_request`，`details.reason` 为 `unsupported_content_type`），请求体必须是单个 JSON 值：值后面除空白外还有内容时返回 `400 invalid_request`。
 - **命令行。** `mfg` 是这些接口的薄客户端：`project create`、`workspace create`、`upload`、`commit`、`log`、`ls`、`cat`、`diff`、`restore`（`mfg help`）。它读取 `MFGRAPH_URL`（`http://host:port` 或 `unix:<socket>`）、`MFGRAPH_TOKEN` 和 `MFGRAPH_API_PREFIX`，服务端返回的错误原样输出。
 
-## Workspace / 项目树（项目树和项目时间线待实现）
+## 工作区、项目历史、恢复与固定快照
 
 ```text
 POST   /api/v1/workspaces
 GET    /api/v1/workspaces/{id}
-GET    /api/v1/projects/{project_id}/tree
+POST   /api/v1/projects/{project_id}/commits
+GET    /api/v1/projects/{project_id}/commits
+GET    /api/v1/projects/{project_id}/commits/{commit_id}
 GET    /api/v1/projects/{project_id}/timeline
+GET    /api/v1/projects/{project_id}/diff?from={commit_id}&to={commit_id}
+POST   /api/v1/projects/{project_id}/restore
+GET    /api/v1/projects/{project_id}/restore-operations/{operation_id}
+POST   /api/v1/projects/{project_id}/restore-operations/{operation_id}/retry
+POST   /api/v1/snapshots/{snapshot_id}/pin
+GET    /api/v1/snapshots/{snapshot_id}/pins
+DELETE /api/v1/pins/{pin_id}
 ```
+
+创建项目提交时传入 `message` 和 `entries`。每个工作区只出现一次，条目包含
+`workspace_id`、`snapshot_id`，还可以指定 `branch_id`、`ref_name` 或
+`project_node_id`。提交只记录快照引用，文件和各工作区分支保持原样。
+项目的 `main` 引用从第 0 代开始。可用 `expected_generation` 或
+`parent_commit_id` 指定基线。遇到 `409 project_ref_conflict` 时先读取新的
+项目提交，再决定是否重新提交。
+
+设置 `auto_heads: true` 后，条目可省略快照 ID，服务会依次读取指定分支或
+工作区的主分支。省略 `entries` 表示选择所有活跃工作区。结果标为
+`consistency: observed`。`as_of_event_seq` 表示采集结束时已提交的事件序号。
+两次读取之间分支可能变化。
+
+列表与时间线按创建时间倒序排列。条目摘要仅含工作区和快照 ID，完整信息见提交详情。
+使用 `next_cursor` 继续翻页，直到该字段消失。页面按 4096 条引用控制大小，
+单个提交始终完整返回。差异按工作区汇总新增、移除、变更和未变更的成员。
+所有成员共享文件条数上限，结果只含元数据。可查看整体和各成员的 `truncated`。
+
+恢复时传入 `project_commit_id`。省略 `workspaces` 会选择全部条目。
+如需部分恢复，传入非空且无重复的工作区 ID 列表。服务拒绝空值、未知字段和重复字段。
+创建操作前检查全部选中工作区的读写权限。锁凭据只作用于所属工作区。
+每次移动分支前复核租约和分支代数，并用 `pre_restore` 快照保留原分支内容。
+项目引用保持不变。
+
+即使收到 HTTP 200，也要查看 `status` 和 `entries`。缺失快照或对象的成员会记录
+`snapshot_missing` 或 `blob_missing`，已完成的成员保持成功。断线后用相同请求体和
+`Idempotency-Key` 续跑。若结果是 `partial` 或 `failed`，先检查当前分支并处理冲突，
+再用新键向 `/retry` 发起无请求体的 POST。只有失败成员会按最新分支代数重试。
+
+固定快照时提供非空的 `reason`（UTF-8 编码最多 255 字节），可以设置未来的
+RFC 3339 时间 `expires_at`。固定快照不会增加访问权限。列出有效 Pin 需要读权限，
+创建和释放自己的 Pin 需要写权限，释放其他操作者的 Pin 需要管理权限。
 
 ## Workstream / branch
 

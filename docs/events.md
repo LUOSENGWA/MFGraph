@@ -58,9 +58,16 @@ event_id = lowercase hex of sha256("mfgraph\n" + kind + "\n" + scope_id + "\n" +
   generation and archival uses the last generation plus one. Lease events
   use the token issued to that lease solely to derive the ID. Workspace
   and snapshot events use 1.
+- For project commits the key is the project commit ID and the version is
+  its entry count. For restore outcomes the key is
+  `operation_id:status:completed:failed:skipped`, using decimal counts,
+  and the version is 1. Retries with the same outcome have the same event ID.
 
-A replayed request (the same `Idempotency-Key`) returns the stored response
-and emits nothing, and a redelivered event keeps its ID. The ID of the
+Replaying a completed request emits nothing. A project restore key identifies
+an attempt. Replaying it can resume unfinished entries and finalize the
+operation. Each successful member emits `snapshot_created` for the pre-restore
+snapshot, then `snapshot_restored` and `branch_updated`. The terminal project
+event follows the member results. A redelivered event keeps its ID. The ID of the
 example above is that of `mfgraph.workspace_created` for project
 `01JD3X5Q8Z9W2V4T6R8P0N2P01` and workspace `01JD3X5Q8Z9W2V4T6R8P0N2W01`.
 
@@ -73,7 +80,7 @@ example above is that of `mfgraph.workspace_created` for project
 | `mfgraph.commit_created` | a commit creates a snapshot; followed by `mfgraph.branch_updated` with reason `commit` | `workspace_id`, `snapshot_id`, `branch_id`, `ref_name`, `root_tree_hash`, `parent_ids`, `trigger_kind`, `entry_count`, `total_bytes`, `on_behalf_of` |
 | `mfgraph.snapshot_restored` | a restore creates a snapshot; followed by `mfgraph.branch_updated` with reason `restore` | `workspace_id`, `snapshot_id`, `branch_id`, `ref_name`, `root_tree_hash`, `parent_ids`, `trigger_kind`, `entry_count`, `total_bytes`, `on_behalf_of`, `restored_from` |
 | `mfgraph.branch_updated` | a commit, restore or explicit snapshot moved the head of a branch | `workspace_id`, `branch_id`, `ref_name`, `head_snapshot_id`, `previous_head_snapshot_id`, `generation`, `reason` |
-| `mfgraph.snapshot_created` | explicit snapshot or checkpoint, followed by `mfgraph.branch_updated` only when moving a branch | `workspace_id`, `snapshot_id`, `branch_id`, `ref_name`, `root_tree_hash`, `parent_ids`, `trigger_kind`, `entry_count`, `total_bytes`, `on_behalf_of` |
+| `mfgraph.snapshot_created` | explicit snapshot, checkpoint or pre-restore backup, followed by `mfgraph.branch_updated` only when moving a branch | `workspace_id`, `snapshot_id`, `branch_id`, `ref_name`, `root_tree_hash`, `parent_ids`, `trigger_kind`, `entry_count`, `total_bytes`, `on_behalf_of` |
 | `mfgraph.lock_acquired` | acquisition or takeover | `lock_id`, `workspace_id`, `mode`, `expires_at_us` |
 | `mfgraph.lock_released` | release | `lock_id`, `workspace_id`, `mode` |
 | `mfgraph.lock_expired` | first observation of expiration | `lock_id`, `workspace_id`, `expired_at_us` |
@@ -98,8 +105,10 @@ Lease changes and their events commit together. Break-glass releases the existin
 | `reason` | string | `commit`, `snapshot` or `restore`. |
 | `root_tree_hash` | string | `sha256:` and 64 lowercase hex digits. |
 | `parent_ids` | array of ULIDs | The parents of the snapshot (empty for the first one). |
-| `trigger_kind` | string | `manual`, `checkpoint` or `restore`. |
-| `entry_count`, `total_bytes` | integer | Files of the snapshot and the sum of their sizes. |
+| `trigger_kind` | string | `manual`, `checkpoint`, `pre_restore` or `restore`. |
+| `entry_count`, `total_bytes` | integer | File count and total size on snapshots. Project commits use `entry_count` for the number of workspaces. |
+| `workspace_ids` | array of ULIDs | Workspaces in the project commit, ordered by ID. |
+| `counts` | object | Counts of `completed`, `failed` and `skipped` workspaces. |
 | `storage_backend_id` | string | The storage backend of the workspace (never its storage location). |
 | `on_behalf_of` | object | `{"type": ..., "id": ...}`: the actor the author acted for, when the host platform named one; absent otherwise. `type` is `null` when it was not given. |
 
