@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+
 	"github.com/LUOSENGWA/MFGraph/internal/ports"
 )
 
@@ -23,6 +24,7 @@ func (s *Store) ProjectWorkspaces(ctx context.Context, project string) ([]string
 	}
 	return ids, wrap(rows.Err())
 }
+
 func (s *Store) ProjectHead(ctx context.Context, project string) (h ports.ProjectHead, err error) {
 	err = s.db.QueryRowContext(ctx, "SELECT project_commit_id,generation FROM project_refs WHERE project_id=? AND ref_name='main'", project).Scan(&h.ID, &h.Generation)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -30,11 +32,13 @@ func (s *Store) ProjectHead(ctx context.Context, project string) (h ports.Projec
 	}
 	return h, wrap(err)
 }
+
 func (s *Store) ObservedSequence(ctx context.Context) (int64, error) {
 	var n int64
 	err := s.db.QueryRowContext(ctx, "SELECT COALESCE(MAX(last_allocated),0) FROM outbox_sequence").Scan(&n)
 	return n, wrap(err)
 }
+
 func (s *Store) SaveCommit(ctx context.Context, tx ports.Tx, c ports.ProjectCommit, base ports.ProjectHead) (bool, error) {
 	q, err := s.writer(tx)
 	if err != nil {
@@ -77,6 +81,7 @@ func scanProjectCommit(row scanner) (c ports.ProjectCommit, err error) {
 	err = row.Scan(&c.ID, &c.ProjectID, &c.Parent, &c.Author, &c.AuthorType, &c.AuthorUID, &c.Message, &c.Sequence, &c.Consistency, &c.Created)
 	return c, wrap(err)
 }
+
 func (s *Store) entries(ctx context.Context, commits []ports.ProjectCommit) error {
 	if len(commits) == 0 {
 		return nil
@@ -103,6 +108,7 @@ func (s *Store) entries(ctx context.Context, commits []ports.ProjectCommit) erro
 	}
 	return wrap(rows.Err())
 }
+
 func (s *Store) ProjectCommit(ctx context.Context, project, id string) (ports.ProjectCommit, error) {
 	c, err := scanProjectCommit(s.db.QueryRowContext(ctx, "SELECT "+commitCols+" FROM project_commits WHERE project_id=? AND project_commit_id=?", project, id))
 	if err != nil {
@@ -112,6 +118,7 @@ func (s *Store) ProjectCommit(ctx context.Context, project, id string) (ports.Pr
 	err = s.entries(ctx, list)
 	return list[0], err
 }
+
 func (s *Store) ProjectTimeline(ctx context.Context, project string, before ports.TimelineCursor, limit int) ([]ports.ProjectCommit, error) {
 	query := "SELECT " + commitCols + " FROM project_commits WHERE project_id=?"
 	args := []any{project}
@@ -145,6 +152,7 @@ func scanPin(row scanner) (p ports.Pin, err error) {
 	err = row.Scan(&p.ID, &p.WorkspaceID, &p.SnapshotID, &p.Owner, &p.OwnerType, &p.OwnerUID, &p.Reason, &p.Created, &p.Expires, &p.Released)
 	return p, wrap(err)
 }
+
 func (s *Store) SavePin(ctx context.Context, tx ports.Tx, p ports.Pin) error {
 	q, err := s.writer(tx)
 	if err != nil {
@@ -153,9 +161,11 @@ func (s *Store) SavePin(ctx context.Context, tx ports.Tx, p ports.Pin) error {
 	_, err = q.ExecContext(ctx, "INSERT INTO snapshot_pins(pin_id,workspace_id,snapshot_id,owner_ref,owner_type,owner_principal_uid,reason,created_at_us,expires_at_us) VALUES(?,?,?,?,?,?,?,?,NULLIF(?,0))", p.ID, p.WorkspaceID, p.SnapshotID, []byte(p.Owner), nullString(p.OwnerType), nullString(p.OwnerUID), p.Reason, p.Created, p.Expires)
 	return wrap(err)
 }
+
 func (s *Store) GetPin(ctx context.Context, id string) (ports.Pin, error) {
 	return scanPin(s.db.QueryRowContext(ctx, "SELECT "+pinCols+" FROM snapshot_pins WHERE pin_id=?", id))
 }
+
 func (s *Store) Pins(ctx context.Context, snapshot string, now int64) ([]ports.Pin, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT "+pinCols+" FROM snapshot_pins WHERE snapshot_id=? AND status='active' AND (expires_at_us IS NULL OR expires_at_us>?) ORDER BY pin_id", snapshot, now)
 	if err != nil {
@@ -172,6 +182,7 @@ func (s *Store) Pins(ctx context.Context, snapshot string, now int64) ([]ports.P
 	}
 	return out, wrap(rows.Err())
 }
+
 func (s *Store) ReleasePin(ctx context.Context, tx ports.Tx, id string, at int64) error {
 	q, err := s.writer(tx)
 	if err != nil {

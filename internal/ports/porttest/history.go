@@ -3,9 +3,10 @@ package porttest
 import (
 	"context"
 	"errors"
-	"github.com/LUOSENGWA/MFGraph/internal/ports"
 	"reflect"
 	"testing"
+
+	"github.com/LUOSENGWA/MFGraph/internal/ports"
 )
 
 func testHistory(t *testing.T, s Store) {
@@ -47,6 +48,18 @@ func testHistory(t *testing.T, s Store) {
 		if e != nil || !reflect.DeepEqual(before, op) {
 			t.Fatal(before, e)
 		}
+		for _, tc := range []struct {
+			project, ws string
+			attempt     int64
+			want        bool
+		}{
+			{c.ProjectID, wsA, 1, true}, {"elsewhere", wsA, 1, false}, {c.ProjectID, "other", 1, false}, {c.ProjectID, wsA, 2, false},
+		} {
+			got, err := s.LockPendingRestore(ctx, x, tc.project, op.ID, tc.attempt, tc.ws)
+			if err != nil || got != tc.want {
+				t.Fatalf("lock %+v: %v, %v", tc, got, err)
+			}
+		}
 		before.Status = "completed"
 		before.Entries[0].Status = "completed"
 		if err := s.UpdateOperation(ctx, x, before); err != nil {
@@ -54,6 +67,9 @@ func testHistory(t *testing.T, s Store) {
 		}
 		if err := s.SaveRestoreEntry(ctx, x, op.ID, before.Entries[0]); err != nil {
 			return err
+		}
+		if locked, err := s.LockPendingRestore(ctx, x, c.ProjectID, op.ID, 1, wsA); err != nil || locked {
+			t.Fatal("locked completed entry", locked, err)
 		}
 		return stop
 	})
