@@ -289,7 +289,7 @@ func defaultClaims(project string) claims {
 
 func (c claims) headers() map[string]string {
 	h := map[string]string{}
-	for k, v := range map[string]string{"Internal-Token": c.token, "Actor": c.actor, "Actor-Type": c.actorType, "Project": c.project,
+	for k, v := range map[string]string{"MFGraph-Capabilities": "read,write", "Internal-Token": c.token, "Actor": c.actor, "Actor-Type": c.actorType, "Project": c.project,
 		"On-Behalf-Of": c.obo, "On-Behalf-Of-Type": c.oboType} {
 		if v != "" {
 			h[modPrefix+k] = v
@@ -1190,7 +1190,7 @@ func TestModuleModeSIGTERMUnresponsive(t *testing.T) {
 		s.expect(r, "commit", 201, nil)
 		time.Sleep(time.Second) // the forwarder waits for the silent database
 		took := s.stop()
-		if took > 8*time.Second || s.err != nil && strings.Contains(s.err.Error(), "killed") {
+		if took > 8*time.Second || s.err != nil {
 			t.Fatalf("SIGTERM with a silent ops database: exit %v after %v\n%s", s.err, took, s.logs.String())
 		}
 		var pending int
@@ -1223,8 +1223,11 @@ func TestModuleModeSIGTERMUnresponsive(t *testing.T) {
 		}()
 		time.Sleep(500 * time.Millisecond)
 		took := s.stop()
-		if took > 8*time.Second || s.err != nil && strings.Contains(s.err.Error(), "killed") {
+		if took > 8*time.Second || s.err != nil {
 			t.Fatalf("SIGTERM with a frozen database: exit %v after %v\n%s", s.err, took, s.logs.String())
+		}
+		if !strings.Contains(s.logs.String(), "interrupting outstanding requests") {
+			t.Fatal("missing shutdown warning")
 		}
 		t.Logf("measured: exit %v after %v with a request waiting for a frozen database", s.err, took.Round(time.Millisecond))
 	})
@@ -1304,5 +1307,64 @@ func TestModuleModeConfig(t *testing.T) {
 	short.token = "dev-token"
 	if r := s.do(short, "GET", modBase+"/workspaces/01JD3X5Q8Z9W2V4T6R8P0N2MZZ", nil, nil); r.status != 404 {
 		t.Fatalf("a request with the short token: %d", r.status)
+	}
+}
+
+func TestModuleGrantBoundaries(t *testing.T) {
+	m := newModuleEnv(t)
+	m.migrate()
+	s := m.start(nil)
+	actor := defaultClaims(projP)
+	ws, _ := s.workspace(actor)
+	header := func(g string) map[string]string { return map[string]string{modPrefix + "MFGraph-Capabilities": g} }
+	for _, g := range []string{"", "read,owner", "write,write"} {
+		r := s.do(actor, "GET", modBase+"/workspaces/"+ws, nil, header(g))
+		s.expect(r, "invalid grant", 401, nil)
+	}
+	r := s.do(actor, "GET", modBase+"/workspaces/"+ws, nil, header("read"))
+	s.expect(r, "visible", 200, nil)
+	for _, c := range []struct {
+		project string
+		status  int
+	}{{projP, 403}, {projQ, 404}} {
+		h := header("read")
+		h["Content-Type"] = "application/octet-stream"
+		r = s.do(defaultClaims(c.project), "PUT", modBase+"/objects/"+ws, strings.NewReader("no"), h)
+		s.expect(r, "scope before grant", c.status, nil)
+		if c.status == 403 && r.code() != "capability_denied" {
+			t.Fatal(r.code())
+		}
+	}
+}
+
+func TestModuleQuotaIsolation(t *testing.T) {
+	m := newModuleEnv(t)
+	m.migrate()
+	s := m.start(nil)
+	c := defaultClaims(projP)
+	a, _ := s.workspace(c)
+	b, _ := s.workspace(c)
+	for _, tc := range []struct {
+		ws, limit, content string
+		status             int
+	}{
+		{a, "0", "abc", 413}, {a, "3", "abc", 201}, {a, "3", "abc", 200}, {a, "3", "d", 413},
+		{b, "1", "d", 201}, {b, "1", "x", 413}, {b, "-1", "x", 401},
+	} {
+		r := s.do(c, "PUT", modBase+"/objects/"+tc.ws, strings.NewReader(tc.content), map[string]string{"Content-Type": "application/octet-stream", modPrefix + "MFGraph-Quota-Bytes": tc.limit})
+		s.expect(r, "quota", tc.status, nil)
+		if tc.status == 413 && r.code() != "quota_exceeded" {
+			t.Fatal(r.code())
+		}
+	}
+	s.upload(c, b, "unlimited")
+	var ledger struct {
+		Used  int64 `json:"used_bytes"`
+		Limit int64 `json:"quota_bytes"`
+	}
+	r := s.do(c, "GET", modBase+"/workspaces/"+a+"/usage", nil, map[string]string{modPrefix + "MFGraph-Quota-Bytes": "3"})
+	s.expect(r, "usage", 200, &ledger)
+	if ledger.Used != 3 || ledger.Limit != 3 {
+		t.Fatal(ledger)
 	}
 }

@@ -36,6 +36,7 @@ type Store struct {
 	log       *slog.Logger
 	native    atomic.Int32 // unknown (0), observed (+1), unsupported (-1)
 	versioned atomic.Bool
+	checked   atomic.Bool
 }
 
 func New(cfg Config, log *slog.Logger) (*Store, error) {
@@ -141,7 +142,8 @@ func (s *Store) intact(ctx context.Context, info *ports.ObjectInfo) (bool, error
 		return false, err
 	}
 	if i.Size == info.Size {
-		info.VersionID = i.VersionID
+		i.Hash = info.Hash
+		*info = i
 		return true, nil
 	}
 	s.log.Warn("replacing a damaged stored object", "key", info.Key, "size", i.Size, "expected_size", info.Size)
@@ -352,6 +354,9 @@ func (s *Store) Check(ctx context.Context) error {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 	defer cancel()
 	rmErr := s.client.RemoveObject(cleanup, s.bucket, key, minio.RemoveObjectOptions{VersionID: i.VersionID})
+	if err == nil && rmErr == nil {
+		s.checked.Store(true)
+	}
 	return storageErr(errors.Join(err, rmErr))
 }
 

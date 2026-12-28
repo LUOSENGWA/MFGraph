@@ -103,8 +103,8 @@ func TestBearerToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	for tok, want := range map[string]ports.Principal{
-		"tok-a": {Ref: "alice"},
-		"tok-b": {Ref: "01JD3X5Q8Z9W2V4T6R8P0N2M4K", PrincipalUID: "01JD3X5Q8Z9W2V4T6R8P0N2M4K"},
+		"tok-a": {Grants: ports.Read | ports.Write, Ref: "alice"},
+		"tok-b": {Grants: ports.Read | ports.Write, Ref: "01JD3X5Q8Z9W2V4T6R8P0N2M4K", PrincipalUID: "01JD3X5Q8Z9W2V4T6R8P0N2M4K"},
 	} {
 		r := httptest.NewRequest("GET", "/", nil)
 		r.Header.Set("Authorization", "Bearer "+tok)
@@ -173,6 +173,23 @@ func TestParseRange(t *testing.T) {
 	for h, want := range map[string]bool{etag: true, "*": true, `W/"sha256:abc"`: true, `"x", ` + etag: true, `"sha256:abd"`: false, "": false} {
 		if etagMatches(h, etag) != want {
 			t.Errorf("etagMatches(%q) != %v", h, want)
+		}
+	}
+}
+
+func TestStandaloneExplicitGrants(t *testing.T) {
+	a, err := NewGrantedTokens(map[string]string{"private": "alex", "normal": "jen"}, map[string]string{"alex": "read,admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for tok, want := range map[string]ports.Grant{"private": ports.Read | ports.Admin, "normal": ports.Read | ports.Write} {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.Header.Set("Authorization", "Bearer "+tok)
+		r.Header.Set("X-Test-MFGraph-Capabilities", "read,write,admin")
+		r.Header.Set("X-Test-MFGraph-Quota-Bytes", "0")
+		p, err := a.Authenticate(r)
+		if err != nil || p.Grants != want || p.Quota.Limited {
+			t.Fatal(p, err)
 		}
 	}
 }

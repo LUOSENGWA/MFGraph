@@ -22,9 +22,9 @@ const (
 
 // Principals of module mode: the host admitted them to one project each.
 var (
-	managerP = ports.Principal{Ref: "manager", ActorType: "human", ProjectScope: projP}
-	managerQ = ports.Principal{Ref: "manager", ActorType: "human", ProjectScope: projQ}
-	workerP  = ports.Principal{Ref: "worker-7", ActorType: "worker", ProjectScope: projP, OnBehalfOfRef: "manager",
+	managerP = ports.Principal{Ref: "manager", ActorType: "human", Grants: ports.Read | ports.Write, ProjectScope: projP}
+	managerQ = ports.Principal{Ref: "manager", ActorType: "human", Grants: ports.Read | ports.Write, ProjectScope: projQ}
+	workerP  = ports.Principal{Ref: "worker-7", ActorType: "worker", Grants: ports.Read | ports.Write, ProjectScope: projP, OnBehalfOfRef: "manager",
 		OnBehalfOfType: "human"}
 )
 
@@ -183,8 +183,8 @@ func TestActorTypes(t *testing.T) {
 	}
 
 	// The same reference with another type is another actor.
-	humanWorker := ports.Principal{Ref: "worker-7", ActorType: "human", ProjectScope: projP}
-	untyped := ports.Principal{Ref: "worker-7", ProjectScope: projP}
+	humanWorker := ports.Principal{Ref: "worker-7", ActorType: "human", Grants: ports.Read | ports.Write, ProjectScope: projP}
+	untyped := ports.Principal{Ref: "worker-7", Grants: ports.Read | ports.Write, ProjectScope: projP}
 	req := core.CreateWorkspaceRequest{ProjectID: projP, DisplayName: "idem"}
 	first, err := e.svc.CreateWorkspace(ctx, workerP, req, "key-1")
 	e.must(err)

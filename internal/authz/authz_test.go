@@ -12,7 +12,7 @@ import (
 func TestProjectOwner(t *testing.T) {
 	ctx := context.Background()
 	z := authz.ProjectOwner{}
-	alice, bob := ports.Principal{Ref: "alice"}, ports.Principal{Ref: "bob"}
+	alice, bob := ports.Principal{Ref: "alice", Grants: ports.Read | ports.Write}, ports.Principal{Ref: "bob", Grants: ports.Read | ports.Write}
 	tenant := ports.Resource{Type: ports.ResourceTenant, ID: "T", TenantID: "T"}
 	ws := ports.Resource{Type: ports.ResourceWorkspace, ID: "W", ProjectID: "P", WorkspaceID: "W", OwnerRef: "alice"}
 	for _, c := range []struct {
@@ -40,7 +40,7 @@ func TestProjectOwner(t *testing.T) {
 func TestProjectScope(t *testing.T) {
 	ctx := context.Background()
 	z := authz.ProjectScope{}
-	inP := ports.Principal{Ref: "manager", ActorType: "human", ProjectScope: "P"}
+	inP := ports.Principal{Ref: "manager", ActorType: "human", Grants: ports.Read | ports.Write, ProjectScope: "P"}
 	tenant := ports.Resource{Type: ports.ResourceTenant, ID: "T", TenantID: "T"}
 	wsP := ports.Resource{Type: ports.ResourceWorkspace, ID: "W", ProjectID: "P", WorkspaceID: "W", OwnerRef: "someone else"}
 	wsQ := ports.Resource{Type: ports.ResourceWorkspace, ID: "W2", ProjectID: "Q", WorkspaceID: "W2", OwnerRef: "manager"}
@@ -56,8 +56,8 @@ func TestProjectScope(t *testing.T) {
 		{inP, ports.ActionWorkspaceCreate, projP, nil},
 		{inP, ports.ActionWorkspaceRead, wsQ, ports.ErrNotFound}, // another project, even as its owner
 		{inP, ports.ActionProjectCreate, tenant, ports.ErrNotFound},
-		{ports.Principal{Ref: "manager"}, ports.ActionWorkspaceRead, wsP, ports.ErrNotFound},    // no scope
-		{ports.Principal{ProjectScope: "P"}, ports.ActionWorkspaceRead, wsP, ports.ErrNotFound}, // no actor
+		{ports.Principal{Ref: "manager"}, ports.ActionWorkspaceRead, wsP, ports.ErrNotFound},                                      // no scope
+		{ports.Principal{Grants: ports.Read | ports.Write, ProjectScope: "P"}, ports.ActionWorkspaceRead, wsP, ports.ErrNotFound}, // no actor
 		{inP, ports.ActionWorkspaceRead, ports.Resource{Type: ports.ResourceWorkspace, ID: "X"}, ports.ErrNotFound},
 	} {
 		if err := z.Check(ctx, c.p, c.act, c.res); !errors.Is(err, c.want) || c.want == nil && err != nil {

@@ -87,6 +87,25 @@ func TestSmallObjectSinglePut(t *testing.T) {
 	}
 }
 
+func TestAssembleReusesObservedVersion(t *testing.T) {
+	var heads atomic.Int32
+	s := requestStore(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodHead || r.URL.Path != "/test-bucket/ws/final" || heads.Add(1) != 1 {
+			t.Errorf("unexpected request after the observed version: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Length", "3")
+		w.Header().Set("Last-Modified", "Wed, 01 Jan 2025 00:00:00 GMT")
+		w.Header().Set("X-Amz-Version-Id", "original")
+		w.Header().Set("ETag", `"verified"`)
+	})
+	got, err := s.Assemble(t.Context(), "ws/final", []ports.ObjectInfo{{Key: "ws/part", VersionID: "p1", Size: 3}})
+	if err != nil || got.Key != "ws/final" || got.Size != 3 || got.ETag != "verified" || got.VersionID != "original" || heads.Load() != 1 {
+		t.Fatalf("got %+v, err=%v, heads=%d", got, err, heads.Load())
+	}
+}
+
 func TestSmallObjectRejectsBeforeWriting(t *testing.T) {
 	s := requestStore(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodHead {

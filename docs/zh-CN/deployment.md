@@ -29,7 +29,12 @@
 | `MFGRAPH_KERNEL_MIGRATIONS` | `true` | 是否包括 kernel 表（`projects`、`principals`）；只用于独立部署 |
 | `MFGRAPH_STORAGE_ROOT`（别名 `MFGRAPH_DATA_DIR`） | — | POSIX BlobStore 的根目录；配置了数据库时必须配置，否则拒绝启动 |
 | `MFGRAPH_TENANT_ID` | `00000000000000000000000000` | 独立部署的租户（ULID） |
-| `MFGRAPH_MAX_UPLOAD_BYTES` | `1073741824`（1 GiB） | 单次上传上限（1 字节到 5 TiB） |
+| `MFGRAPH_MAX_UPLOAD_BYTES` | `10737418240`（10 GiB） | 单次整文件上传或会话声明的文件上限（1 字节到 5 TiB） |
+| `MFGRAPH_UPLOAD_TIMEOUT` | `1h` | 接收上传请求体的时限，最短 1 秒 |
+| `MFGRAPH_UPLOAD_SESSION_TTL` | `24h` | 新会话的有效期，最短 1 秒 |
+| `MFGRAPH_UPLOAD_CONCURRENCY` | `8` | 每进程并发上传、进度校验和完成请求总数，范围 1 到 1024 |
+| `MFGRAPH_TREE_CONCURRENCY` | `8` | 每进程树操作并发数，范围 1 到 1024 |
+| `MFGRAPH_ACTOR_GRANTS` | `{}` | 独立部署下从主体引用到权限列表的 JSON 映射，如 `{"alice":"read,write"}`。未指定的主体默认可读写，管理权限需显式授予 |
 | `MFGRAPH_MAX_JSON_BODY_BYTES` | `16777216`（16 MiB） | 其他请求的请求体上限（1 KiB 到 1 GiB）；超过时返回 `413 request_too_large`，超出上限的部分不会被读取。提交请求的大小也受它限制 |
 | `MFGRAPH_MAX_COMMIT_CHANGES` | `10000` | 单次提交的改动条数上限 |
 | `MFGRAPH_AUTH_TOKENS` | — | 静态 bearer token：`token=ACTOR_REF[,token=ACTOR_REF...]`（token 至少 16 个字符） |
@@ -74,7 +79,7 @@ make ci-seekdb    # 启动 seekdb 并在其上跑同样的测试
 
 ## 最小 compose（概念示例）
 
-S3 相关的配置项属于以后的切片；M1.0a 使用 POSIX 存储（`MFGRAPH_STORAGE_ROOT`）。
+默认使用 POSIX。S3 后端选择和版本管理见[存储](storage.md)。
 
 ```yaml
 services:
@@ -128,16 +133,14 @@ expand 迁移
 下个 release 做 contract 迁移
 ```
 
-N-1 API 兼容；优先旧二进制 + 新 schema，而不是回滚恢复。
+升级到 0.1.1 前，停止旧版本写入，备份数据库和对象。使用新二进制执行
+`mfgraph-server migrate`，等迁移及工作区用量回填全部完成后再开放写入。
+回填按工作区内不同的整文件摘要计费，中断后可重跑。表结构已是最新时也要
+执行这一步。使用 `MFGRAPH_MIGRATE_ON_START=true` 时由启动流程执行。
+模块部署还需要先更新[宿主转发配置](../module-mode.md#upgrade-contract-for-011)。
 
-迁移只新增表、可为空的列和索引，所以旧二进制在新 schema 上照常工作。
-
-- **升级：先执行迁移。** 启动新版本之前，先用新二进制执行 `mfgraph-server migrate`（或者带
-  `MFGRAPH_MIGRATE_ON_START=true` 启动）：M1.0a 模块化版本新增 `0009_actor_types`（可为空的身份类型列），新二进制会读这些列。
-  内嵌迁移没有全部执行时，新二进制照常启动，但会打 ERROR 日志，`/readyz` 返回 503 `db_unavailable`，
-  `details.reason` 为 `schema_behind`，`details.missing` 列出缺少的迁移，因为这时请求可能出错。
-- **回滚：关闭自动迁移。** 旧二进制只有在 `MFGRAPH_MIGRATE_ON_START=false`（默认值）时才能在新 schema 上运行：
-  它的迁移程序遇到记录了自己不认识的迁移的 schema 会报错（`applied migration missing from source`），所以设成 `true` 时启动不了。
+回滚时设置 `MFGRAPH_MIGRATE_ON_START=false`，旧版本仅可只读访问兼容的旧数据。
+旧版本无法识别新增迁移、内容布局和上传账本。需要恢复写入时先恢复配套的数据库和对象备份。
 
 ## 备份
 

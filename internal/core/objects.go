@@ -56,30 +56,71 @@ func (s *Service) PutObject(ctx context.Context, p ports.Principal, req PutObjec
 	case err != nil:
 		return ports.Blob{}, false, mapErr(err, "object")
 	}
-	blob = ports.Blob{WorkspaceID: ws.ID, Hash: info.Hash, Size: info.Size, StorageKey: storagekey.ObjectKey(info.Hash),
-		Status: ports.BlobStaged, CreatedAtUs: s.nowUs()}
+
 	err = s.d.Store.WithTx(ctx, func(ctx context.Context, tx ports.Tx) error {
-		if err := s.d.Store.InsertBlob(ctx, tx, blob); err != nil {
-			return err
-		}
-		ok, err := s.d.Store.SetExtents(ctx, tx, ws.ID, blob.Hash, ports.LayoutWhole, []ports.Extent{{Key: blob.StorageKey, Version: info.VersionID, Length: blob.Size}}, blob.CreatedAtUs)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return ports.ErrInvalidLayout
-		}
-		blob.Chunking, blob.StorageKey = ports.LayoutWhole, ""
-		return nil
+		var err error
+		blob, created, err = s.recordUpload(ctx, tx, ws.ID, info.Hash, info.Size, ports.LayoutWhole, []ports.Extent{{Key: storagekey.ObjectKey(info.Hash), Length: info.Size, Version: info.VersionID}}, 0, p.Quota)
+		return err
 	})
+	return blob, created, mapErr(err, "blob")
+}
+
+// recordUpload settles new and duplicate content with the same transaction
+// that releases the session reservation. Live layouts are immutable.
+func (s *Service) recordUpload(ctx context.Context, tx ports.Tx, ws string, h contenthash.Hash, size int64, kind string, es []ports.Extent, release int64, q ports.Quota) (ports.Blob, bool, error) {
+	b := ports.Blob{WorkspaceID: ws, Hash: h, Size: size, StorageKey: storagekey.ObjectKey(h), Status: ports.BlobStaged, CreatedAtUs: s.nowUs()}
+	err := s.d.Store.InsertBlob(ctx, tx, b)
+	created := err == nil
 	if errors.Is(err, ports.ErrAlreadyExists) {
-		old, err := s.d.Store.GetBlob(ctx, nil, ws.ID, info.Hash)
-		return old, false, mapErr(err, "blob")
+		b, err = s.d.Store.GetBlob(ctx, tx, ws, h)
+		if err == nil && b.Size != size {
+			err = ports.ErrSizeMismatch
+		}
 	}
 	if err != nil {
-		return ports.Blob{}, false, mapErr(err, "blob")
+		return b, false, err
 	}
-	return blob, true, nil
+	if created {
+		ok, err := s.d.Store.SetExtents(ctx, tx, ws, h, kind, es, b.CreatedAtUs)
+		if err != nil {
+			return b, false, err
+		}
+		if !ok {
+			return b, false, ports.ErrInvalidLayout
+		}
+		b.Chunking, b.StorageKey = kind, ""
+	}
+	claimed, err := s.d.Store.ClaimBlobUsage(ctx, tx, ws, h, s.nowUs())
+	if err != nil {
+		return b, false, ledgerError(err)
+	}
+	var used int64
+	if claimed {
+		used = size
+	}
+	return b, created, s.adjustUsage(ctx, tx, ws, -release, used, q)
+}
+
+func ledgerError(err error) error {
+	return &Error{Code: CodeDBUnavailable, Message: "workspace usage unavailable", Err: err}
+}
+
+func (s *Service) adjustUsage(ctx context.Context, tx ports.Tx, ws string, reserve, used int64, q ports.Quota) error {
+	current, err := s.d.Store.GetUsage(ctx, tx, ws)
+	if err != nil {
+		return ledgerError(err)
+	}
+	next, err := current.Add(reserve, used)
+	if err != nil {
+		return ledgerError(err)
+	}
+	if q.Limited && (reserve > 0 || used > 0) && (next.Used > q.Bytes || next.Reserved > q.Bytes-next.Used) {
+		return newError("quota_exceeded", "workspace quota exceeded", map[string]any{"limit_bytes": q.Bytes})
+	}
+	if err = s.d.Store.SetUsage(ctx, tx, ws, next, s.nowUs()); err != nil {
+		return ledgerError(err)
+	}
+	return nil
 }
 
 func (s *Service) tooLarge() *Error {

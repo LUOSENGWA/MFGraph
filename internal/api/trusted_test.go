@@ -22,7 +22,7 @@ const (
 // claimsT are valid identity headers of a module request.
 func claimsT(kv ...string) map[string]string {
 	h := map[string]string{prefixT + "Internal-Token": tokenT, prefixT + "Actor": "manager", prefixT + "Actor-Type": "human",
-		prefixT + "Project": projectT}
+		prefixT + "Project": projectT, prefixT + "MFGraph-Capabilities": "read,write"}
 	for i := 0; i+1 < len(kv); i += 2 {
 		if kv[i+1] == "" {
 			delete(h, kv[i])
@@ -59,7 +59,7 @@ func TestTrustedHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ports.Principal{Ref: full, ActorType: "human", ProjectScope: projectT, OnBehalfOfRef: worker, OnBehalfOfType: "worker",
+	want := ports.Principal{Ref: full, ActorType: "human", Grants: ports.Read | ports.Write, ProjectScope: projectT, OnBehalfOfRef: worker, OnBehalfOfType: "worker",
 		Team: "team-a"}
 	if p != want {
 		t.Fatalf("principal %+v\nwant %+v", p, want)
@@ -85,6 +85,8 @@ func TestTrustedHeaders(t *testing.T) {
 		"actor not UTF-8":         requestT(claimsT(prefixT+"Actor", "man\xffager")),
 		"actor of 256 bytes":      requestT(claimsT(prefixT+"Actor", strings.Repeat("a", 256))),
 		"actor control character": requestT(claimsT(prefixT+"Actor", "a\x01b")),
+		"no capabilities":         requestT(claimsT(prefixT+"MFGraph-Capabilities", "")),
+		"invalid capabilities":    requestT(claimsT(prefixT+"MFGraph-Capabilities", "owner")),
 		"no actor type":           requestT(claimsT(prefixT+"Actor-Type", "")),
 		"actor type uppercase":    requestT(claimsT(prefixT+"Actor-Type", "Human")),
 		"actor type of 17":        requestT(claimsT(prefixT+"Actor-Type", strings.Repeat("a", 17))),

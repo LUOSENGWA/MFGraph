@@ -41,7 +41,10 @@ type state struct {
 	prefixKeys map[[2]string]string // (backend, prefix key) -> workspace ID
 	branches   map[string]ports.Branch
 	branchRefs map[[2]string]string // (workspace ID, ref name) -> branch ID
-	usage      map[string]int64     // workspace ID -> updated_at_us
+	usage      map[string]ports.Usage
+	counted    map[blobKey]bool
+	uploads    map[string]ports.Upload
+	parts      map[partKey]ports.Part
 	snapshots  map[string]ports.Snapshot
 	blobs      map[blobKey]ports.Blob
 	extents    map[blobKey][]ports.Extent
@@ -58,12 +61,13 @@ func newState() *state {
 		prefixKeys: map[[2]string]string{},
 		branches:   map[string]ports.Branch{},
 		branchRefs: map[[2]string]string{},
-		usage:      map[string]int64{},
-		snapshots:  map[string]ports.Snapshot{},
-		blobs:      map[blobKey]ports.Blob{},
-		extents:    map[blobKey][]ports.Extent{},
-		idem:       map[idemKey]ports.IdempotencyRecord{},
-		delivery:   map[string]ports.EventDelivery{},
+		usage:      map[string]ports.Usage{},
+		counted:    map[blobKey]bool{}, uploads: map[string]ports.Upload{}, parts: map[partKey]ports.Part{},
+		snapshots: map[string]ports.Snapshot{},
+		blobs:     map[blobKey]ports.Blob{},
+		extents:   map[blobKey][]ports.Extent{},
+		idem:      map[idemKey]ports.IdempotencyRecord{},
+		delivery:  map[string]ports.EventDelivery{},
 	}
 }
 
@@ -86,13 +90,13 @@ func (s *state) clone() *state {
 		prefixKeys: cloneMap(s.prefixKeys),
 		branches:   cloneMap(s.branches),
 		branchRefs: cloneMap(s.branchRefs),
-		usage:      cloneMap(s.usage),
-		snapshots:  cloneMap(s.snapshots),
-		blobs:      cloneMap(s.blobs),
-		extents:    cloneMap(s.extents),
-		idem:       cloneMap(s.idem),
-		events:     append([]ports.Event(nil), s.events...),
-		delivery:   cloneMap(s.delivery),
+		usage:      cloneMap(s.usage), counted: cloneMap(s.counted), uploads: cloneMap(s.uploads), parts: cloneMap(s.parts),
+		snapshots: cloneMap(s.snapshots),
+		blobs:     cloneMap(s.blobs),
+		extents:   cloneMap(s.extents),
+		idem:      cloneMap(s.idem),
+		events:    append([]ports.Event(nil), s.events...),
+		delivery:  cloneMap(s.delivery),
 	}
 }
 
@@ -315,7 +319,7 @@ func (s *Store) InsertUsage(_ context.Context, tx ports.Tx, workspaceID string, 
 	if _, dup := st.usage[workspaceID]; dup {
 		return exists("usage of workspace " + workspaceID)
 	}
-	st.usage[workspaceID] = updatedAtUs
+	st.usage[workspaceID] = ports.Usage{}
 	return nil
 }
 

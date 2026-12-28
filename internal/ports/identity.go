@@ -28,7 +28,9 @@ var (
 // (internal/actorref), stored as given and compared byte for byte; it is
 // what *_ref columns record and what authorization decides on.
 type Principal struct {
-	Ref string // actor reference (required)
+	Grants Grant
+	Quota  Quota
+	Ref    string // actor reference (required)
 	// PrincipalUID is the principal's ULID when it is known: in a standalone
 	// deployment when Ref is a ULID, or once a host platform provides ULIDs.
 	// Empty otherwise; it fills the optional *_principal_uid columns.

@@ -43,6 +43,7 @@ OTHER_PROJECT=${OTHER_PROJECT:-$(ulid)}
 ACTOR=${ACTOR:-acceptance-user}
 ACTOR_TYPE=${ACTOR_TYPE:-human}
 HDR=${HDR:-X-Atf-}
+CAPABILITIES="${HDR}MFGraph-Capabilities: read,write"
 CONFIG=${CONFIG:-etc/module.env}
 MYSQL=${MYSQL:-mysql -h127.0.0.1 -P2881 -uroot}
 EVENTS_DOC=${EVENTS_DOC:-docs/events.md}
@@ -92,7 +93,7 @@ call() {
 	local method=$1 path=$2
 	shift 2
 	CODE=$(curl -sS --unix-socket "$SOCK" -o "$WORK/body" -w '%{http_code}' -X "$method" \
-		-H "${HDR}Internal-Token: $TOKEN" -H "${HDR}Actor: $ACTOR" -H "${HDR}Actor-Type: $ACTOR_TYPE" \
+		-H "$CAPABILITIES" -H "${HDR}Internal-Token: $TOKEN" -H "${HDR}Actor: $ACTOR" -H "${HDR}Actor-Type: $ACTOR_TYPE" \
 		-H "${HDR}Project: $PROJECT" -H "${HDR}Request-Id: acceptance-$$-$RANDOM" "$@" "$BASE$path")
 }
 
@@ -109,7 +110,12 @@ for k in sys.argv[2].split("."):
     v = v[k]
 print(v)' "$WORK/body" "$1" 2>/dev/null; }
 
-sha() { python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$1"; }
+sha() { python3 -c 'import hashlib,sys
+h = hashlib.sha256()
+with open(sys.argv[1], "rb") as f:
+    for block in iter(lambda: f.read(1 << 20), b""):
+        h.update(block)
+print(h.hexdigest())' "$1"; }
 
 now() { python3 -c 'import time; print(time.time())'; }
 
@@ -120,6 +126,9 @@ run_migrate() {
 }
 
 start_server() {
+	# Keep the 0.1.0 limit for this regression. The 0.1.1 default (10 GiB)
+	# is covered independently by TestModuleUpload.
+	MFGRAPH_MAX_UPLOAD_BYTES=1073741824 \
 	MODULE_ID=mfgraph MODULE_SOCKET="$SOCK" MODULE_INTERNAL_TOKEN="$TOKEN" MFGRAPH_DSN="$DSN" MFGRAPH_OPS_DSN="$OPS_DSN" \
 		MFGRAPH_DATA_DIR="$DATADIR" MFGRAPH_TENANT_ID="$TENANT" MFGRAPH_KERNEL_MIGRATIONS=false \
 		MFGRAPH_OUTBOX_TABLE="$OUTBOX_TABLE" "$BIN" serve --config "$CONFIG" --socket "$SOCK" >>"$WORK/server.log" 2>&1 &
@@ -276,7 +285,7 @@ author="$(field author_ref)/$(field author_type)"
 log "workspace $WS: snapshots $S1 $S2 $S3"
 
 # 2b) Prefix (row 2) and identity (row 3).
-raw GET "$ORIGIN/api/v1/workspaces/$WS" -H "${HDR}Internal-Token: $TOKEN" -H "${HDR}Actor: $ACTOR" \
+raw GET "$ORIGIN/api/v1/workspaces/$WS" -H "$CAPABILITIES" -H "${HDR}Internal-Token: $TOKEN" -H "${HDR}Actor: $ACTOR" \
 	-H "${HDR}Actor-Type: $ACTOR_TYPE" -H "${HDR}Project: $PROJECT"
 apiv1=$CODE
 if [ "$up" = 201 ] && [ "$c1" = 201 ] && [ "$tree" = f.txt ] && [ "$same" = yes ] && [ "$c2" = 201 ] && [ "$rs" = 201 ] &&
@@ -288,21 +297,22 @@ fi
 codes=""
 raw GET "$BASE/workspaces/$WS"
 codes="$codes no-token:$CODE"
-raw GET "$BASE/workspaces/$WS" -H "${HDR}Internal-Token: wrong-$TOKEN" -H "${HDR}Actor: $ACTOR" -H "${HDR}Actor-Type: $ACTOR_TYPE" \
+raw GET "$BASE/workspaces/$WS" -H "$CAPABILITIES" -H "${HDR}Internal-Token: wrong-$TOKEN" -H "${HDR}Actor: $ACTOR" -H "${HDR}Actor-Type: $ACTOR_TYPE" \
 	-H "${HDR}Project: $PROJECT"
 codes="$codes wrong-token:$CODE"
-for missing in Actor Actor-Type Project; do
+for missing in Actor Actor-Type Project MFGraph-Capabilities; do
 	set -- -H "${HDR}Internal-Token: $TOKEN"
+	[ "$missing" = MFGraph-Capabilities ] || set -- "$@" -H "$CAPABILITIES"
 	[ "$missing" = Actor ] || set -- "$@" -H "${HDR}Actor: $ACTOR"
 	[ "$missing" = Actor-Type ] || set -- "$@" -H "${HDR}Actor-Type: $ACTOR_TYPE"
 	[ "$missing" = Project ] || set -- "$@" -H "${HDR}Project: $PROJECT"
 	raw GET "$BASE/workspaces/$WS" "$@"
 	codes="$codes no-$missing:$CODE"
 done
-raw GET "$BASE/workspaces/$WS" -H "${HDR}Internal-Token: $TOKEN" -H "${HDR}Actor: $(printf 'a\377b')" -H "${HDR}Actor-Type: $ACTOR_TYPE" \
+raw GET "$BASE/workspaces/$WS" -H "$CAPABILITIES" -H "${HDR}Internal-Token: $TOKEN" -H "${HDR}Actor: $(printf 'a\377b')" -H "${HDR}Actor-Type: $ACTOR_TYPE" \
 	-H "${HDR}Project: $PROJECT"
 codes="$codes actor-not-utf8:$CODE"
-if [ "$codes" = " no-token:401 wrong-token:401 no-Actor:401 no-Actor-Type:401 no-Project:401 actor-not-utf8:401" ] &&
+if [ "$codes" = " no-token:401 wrong-token:401 no-Actor:401 no-Actor-Type:401 no-Project:401 no-MFGraph-Capabilities:401 actor-not-utf8:401" ] &&
 	[ "$author" = "$ACTOR/$ACTOR_TYPE" ]; then
 	result 3 PASS "401:$codes; the snapshot's author is the header's actor ($author)"
 else
@@ -312,11 +322,11 @@ fi
 # 4) ACL (row 4): resources of another project, and /projects.
 codes=""
 for path in "/workspaces/$WS" "/workspaces/$WS/branches" "/snapshots/$S1" "/snapshots/$S1/tree" "/snapshots/$S1/file?path=f.txt"; do
-	raw GET "$BASE$path" -H "${HDR}Internal-Token: $TOKEN" -H "${HDR}Actor: $ACTOR" -H "${HDR}Actor-Type: $ACTOR_TYPE" \
+	raw GET "$BASE$path" -H "$CAPABILITIES" -H "${HDR}Internal-Token: $TOKEN" -H "${HDR}Actor: $ACTOR" -H "${HDR}Actor-Type: $ACTOR_TYPE" \
 		-H "${HDR}Project: $OTHER_PROJECT"
 	codes="$codes $CODE"
 done
-raw PUT "$BASE/objects/$WS" -H "${HDR}Internal-Token: $TOKEN" -H "${HDR}Actor: $ACTOR" -H "${HDR}Actor-Type: $ACTOR_TYPE" \
+raw PUT "$BASE/objects/$WS" -H "$CAPABILITIES" -H "${HDR}Internal-Token: $TOKEN" -H "${HDR}Actor: $ACTOR" -H "${HDR}Actor-Type: $ACTOR_TYPE" \
 	-H "${HDR}Project: $OTHER_PROJECT" -H 'Content-Type: application/octet-stream' --data-binary @"$WORK/f.txt"
 codes="$codes $CODE"
 call GET "/projects/$PROJECT"
@@ -329,7 +339,7 @@ else
 	result 4 FAIL "another project:$codes; /projects: $projects"
 fi
 
-# 5) Upload limits (row 5): the module's own limit is 1 GiB
+# 5) Upload limits (row 5): this regression sets the module limit to 1 GiB
 # (MFGRAPH_MAX_UPLOAD_BYTES); with BIG_UPLOAD=1, 1 GiB goes straight to the
 # module within 600 s and one byte more is refused (413). The limits of the
 # host's proxy (1 GiB / 600 s on /objects/ and /uploads/, 8 MiB elsewhere)
@@ -345,14 +355,14 @@ with open(sys.argv[1], "wb") as f:
 	want=$(sha "$big")
 	t0=$(now)
 	CODE=$(curl -sS --unix-socket "$SOCK" -o "$WORK/body" -w '%{http_code}' --max-time 600 -X PUT -T "$big" \
-		-H "${HDR}Internal-Token: $TOKEN" -H "${HDR}Actor: $ACTOR" -H "${HDR}Actor-Type: $ACTOR_TYPE" -H "${HDR}Project: $PROJECT" \
+		-H "$CAPABILITIES" -H "${HDR}Internal-Token: $TOKEN" -H "${HDR}Actor: $ACTOR" -H "${HDR}Actor-Type: $ACTOR_TYPE" -H "${HDR}Project: $PROJECT" \
 		-H 'Content-Type: application/octet-stream' "$BASE/objects/$WS")
 	big_code=$CODE
 	big_secs=$(python3 -c 'import sys; print("%.1f" % (float(sys.argv[2]) - float(sys.argv[1])))' "$t0" "$(now)")
 	big_hash=$(field hash)
 	rm -f "$big"
 	CODE=$(curl -sS --unix-socket "$SOCK" -o "$WORK/body" -w '%{http_code}' -X PUT --data-binary x \
-		-H "${HDR}Internal-Token: $TOKEN" -H "${HDR}Actor: $ACTOR" -H "${HDR}Actor-Type: $ACTOR_TYPE" -H "${HDR}Project: $PROJECT" \
+		-H "$CAPABILITIES" -H "${HDR}Internal-Token: $TOKEN" -H "${HDR}Actor: $ACTOR" -H "${HDR}Actor-Type: $ACTOR_TYPE" -H "${HDR}Project: $PROJECT" \
 		-H 'Content-Type: application/octet-stream' -H 'Content-Length: 1073741825' "$BASE/objects/$WS")
 	over=$CODE
 	if { [ "$big_code" = 201 ] || [ "$big_code" = 200 ]; } && [ "$big_hash" = "sha256:$want" ] && [ "$over" = 413 ] &&

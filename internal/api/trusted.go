@@ -72,6 +72,7 @@ type RequestClaims struct {
 //  3. <prefix>Actor-Type must match [a-z0-9_-]{1,16};
 //  4. <prefix>Project must be a ULID: the project the request is admitted
 //     to (Principal.ProjectScope).
+//  5. the capability list and optional quota must pass validation.
 //
 // <prefix>On-Behalf-Of and <prefix>On-Behalf-Of-Type are optional and
 // checked by the same rules when present (a type without the actor is
@@ -128,6 +129,9 @@ func (a *TrustedHeaders) Authenticate(r *http.Request) (ports.Principal, error) 
 	}
 	if p.OnBehalfOfType != "" && p.OnBehalfOfRef == "" {
 		return ports.Principal{}, a.invalid(ClaimOnBehalfOfType, "given without "+a.prefix+ClaimOnBehalfOf)
+	}
+	if p.Grants, p.Quota, err = a.grants(r); err != nil {
+		return ports.Principal{}, err
 	}
 	p.Team = a.recorded(r, ClaimTeam)
 	return p, nil

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -38,11 +39,16 @@ const (
 	EnvAWSAccessKey        = "AWS_ACCESS_KEY_ID"
 	EnvAWSSecretKey        = "AWS_SECRET_ACCESS_KEY"
 	EnvAWSSessionToken     = "AWS_SESSION_TOKEN"
+	EnvUploadTimeout       = "MFGRAPH_UPLOAD_TIMEOUT"
+	EnvUploadSessionTTL    = "MFGRAPH_UPLOAD_SESSION_TTL"
+	EnvUploadConcurrency   = "MFGRAPH_UPLOAD_CONCURRENCY"
+	EnvTreeConcurrency     = "MFGRAPH_TREE_CONCURRENCY"
 	EnvMaxUploadBytes      = "MFGRAPH_MAX_UPLOAD_BYTES"
 	EnvPackBytes           = "MFGRAPH_PACK_BYTES"
 	EnvSmallFileBytes      = "MFGRAPH_SMALL_FILE_BYTES"
 	EnvMaxJSONBodyBytes    = "MFGRAPH_MAX_JSON_BODY_BYTES"
 	EnvMaxCommitChanges    = "MFGRAPH_MAX_COMMIT_CHANGES"
+	EnvActorGrants         = "MFGRAPH_ACTOR_GRANTS"
 	EnvAuthTokens          = "MFGRAPH_AUTH_TOKENS"
 	EnvLogLevel            = "MFGRAPH_LOG_LEVEL"
 	EnvLogFormat           = "MFGRAPH_LOG_FORMAT"
@@ -61,8 +67,8 @@ const (
 // exactly these.
 var Variables = []string{
 	EnvMode, EnvHTTPAddr, EnvAPIPrefix, EnvRoutePrefix, EnvDBDSN, EnvDSN, EnvOpsDSN, EnvMigrateOnStart,
-	EnvKernelMigrations, EnvStorageRoot, EnvDataDir, EnvTenantID, EnvMaxUploadBytes, EnvMaxJSONBodyBytes, EnvPackBytes, EnvSmallFileBytes,
-	EnvMaxCommitChanges, EnvAuthTokens, EnvLogLevel, EnvLogFormat, EnvLogPseudonymKey, EnvShutdownTimeout,
+	EnvKernelMigrations, EnvStorageRoot, EnvDataDir, EnvTenantID, EnvUploadTimeout, EnvUploadSessionTTL, EnvUploadConcurrency, EnvTreeConcurrency, EnvMaxUploadBytes, EnvMaxJSONBodyBytes, EnvPackBytes, EnvSmallFileBytes,
+	EnvMaxCommitChanges, EnvAuthTokens, EnvActorGrants, EnvLogLevel, EnvLogFormat, EnvLogPseudonymKey, EnvShutdownTimeout,
 	EnvIdempotencyLease, EnvTrustedHeaderPrefix, EnvInternalTokenHeader, EnvOutboxTable, EnvModuleID, EnvModuleSocket,
 	EnvModuleInternalToken, EnvBlobBackend, EnvS3Endpoint, EnvS3Bucket, EnvAWSRegion, EnvAWSAccessKey, EnvAWSSecretKey, EnvAWSSessionToken,
 }
@@ -98,7 +104,7 @@ const (
 	DefaultAPIPrefix       = "/api/v1"
 	DefaultModuleAPIPrefix = "/internal/v1/mfgraph"
 	DefaultTenantID        = "00000000000000000000000000"
-	DefaultMaxUpload       = 1 << 30
+	DefaultMaxUpload       = 10 << 30
 	// MaxUploadLimit is the largest value of MFGRAPH_MAX_UPLOAD_BYTES: 5 TiB,
 	// the largest object of Amazon S3 and far below the 2^53-1 bytes a file
 	// size of the content format can hold.
@@ -177,8 +183,10 @@ type Config struct {
 	// TenantID is the tenant of every project and workspace (a ULID): in
 	// standalone mode default 00000000000000000000000000; module mode
 	// requires a fixed tenant ULID other than that one.
-	TenantID string
-	// MaxUploadBytes bounds one upload (default 1 GiB; 1 byte to 5 TiB).
+	TenantID                           string
+	UploadTimeout, UploadTTL           time.Duration
+	UploadConcurrency, TreeConcurrency int
+	// MaxUploadBytes bounds one upload (default 10 GiB, 1 byte to 5 TiB).
 	MaxUploadBytes            int64
 	SmallFileBytes, PackBytes int64
 	// MaxJSONBodyBytes bounds the body of every request but an upload
@@ -202,7 +210,8 @@ type Config struct {
 	// from the actor reference, and whitespace around an entry is ignored;
 	// an actor reference given here therefore cannot contain ','. Module
 	// mode ignores them (with a warning).
-	AuthTokens map[string]string
+	AuthTokens  map[string]string
+	ActorGrants map[string]string
 	// LogLevel and LogFormat ("json" or "text") configure log/slog. Logs at
 	// info level and above identify a caller only by the pseudonym of its
 	// actor reference ("actor", actorref.Pseudonymizer); raw actor
@@ -278,6 +287,11 @@ func (c *Config) SetSocket(path string) error {
 // shutdown timeout of at most 8 s, and a forwarder connection with the
 // character set utf8mb4 (ForwarderDSN).
 func (c Config) CheckServe() error {
+	if c.DBDSN != "" {
+		if _, err := c.MainDSN(); err != nil {
+			return err
+		}
+	}
 	if c.BlobBackend == "s3" || c.S3Endpoint != "" || c.S3Bucket != "" {
 		if c.S3Endpoint == "" || c.S3Bucket == "" || c.S3Region == "" || c.S3AccessKey == "" || c.S3SecretKey == "" {
 			return fmt.Errorf("config: S3 requires %s, %s, %s, %s and %s", EnvS3Endpoint, EnvS3Bucket, EnvAWSRegion, EnvAWSAccessKey, EnvAWSSecretKey)
@@ -474,6 +488,23 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.PackBytes, err = parsePositive(getenv, EnvPackBytes, 64<<20); err != nil || c.PackBytes < 64<<20 || c.PackBytes > 256<<20 {
 		return Config{}, fmt.Errorf("config: %s must be 64 to 256 MiB", EnvPackBytes)
 	}
+	c.UploadTimeout, c.UploadTTL = time.Hour, 24*time.Hour
+	for key, target := range map[string]*time.Duration{EnvUploadTimeout: &c.UploadTimeout, EnvUploadSessionTTL: &c.UploadTTL} {
+		if v := getenv(key); v != "" {
+			d, err := time.ParseDuration(v)
+			if err != nil || d < time.Second {
+				return Config{}, fmt.Errorf("config: %s must be at least one second", key)
+			}
+			*target = d
+		}
+	}
+	for key, target := range map[string]*int{EnvUploadConcurrency: &c.UploadConcurrency, EnvTreeConcurrency: &c.TreeConcurrency} {
+		v, err := parsePositive(getenv, key, 8)
+		if err != nil || v > 1024 {
+			return Config{}, fmt.Errorf("config: %s must be between 1 and 1024", key)
+		}
+		*target = int(v)
+	}
 	if c.MaxUploadBytes, err = parsePositive(getenv, EnvMaxUploadBytes, DefaultMaxUpload); err != nil || c.MaxUploadBytes > MaxUploadLimit {
 		return Config{}, fmt.Errorf("config: %s must be an integer between 1 and %d (5 TiB)", EnvMaxUploadBytes, int64(MaxUploadLimit))
 	}
@@ -506,6 +537,11 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if c.AuthTokens, err = parseTokens(getenv(EnvAuthTokens)); err != nil {
 		return Config{}, err
+	}
+	if raw := getenv(EnvActorGrants); !module && raw != "" {
+		if json.Unmarshal([]byte(raw), &c.ActorGrants) != nil || c.ActorGrants == nil {
+			return Config{}, fmt.Errorf("config: %s must map actor references to grants", EnvActorGrants)
+		}
 	}
 	if module && len(c.AuthTokens) > 0 {
 		c.warnings = append(c.warnings, EnvAuthTokens+" is ignored in module mode: the host platform authenticates callers")

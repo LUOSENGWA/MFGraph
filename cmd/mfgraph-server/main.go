@@ -263,11 +263,16 @@ func listenUnix(path string) (net.Listener, error) {
 
 // openDB opens and pings the database of dsn, which config.Load has parsed
 // already; an error never repeats the DSN.
-func openDB(ctx context.Context, dsn string) (*sql.DB, error) {
-	db, err := sql.Open("mysql", dsn)
+func openDB(ctx context.Context, cfg config.Config) (*sql.DB, error) {
+	dsn, err := cfg.MainDSN()
+	if err != nil {
+		return nil, err
+	}
+	conn, err := mysqldriver.NewConnector(dsn)
 	if err != nil {
 		return nil, errors.New("the database DSN is not valid")
 	}
+	db := sql.OpenDB(conn)
 	db.SetMaxOpenConns(32)
 	db.SetMaxIdleConns(32)
 	db.SetConnMaxLifetime(30 * time.Minute)
@@ -294,14 +299,24 @@ func runMigrations(ctx context.Context, cfg config.Config, db *sql.DB, logger *s
 	for i, r := range results {
 		logger.Info("migrations", "component", migrationPlans(cfg)[i].Component, "applied", r.Applied, "skipped", len(r.Skipped))
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	// Finish the restartable ledger backfill before quota enforcement starts.
+	store := mysql.New(db)
+	for {
+		n, err := store.BackfillBlobUsage(ctx, time.Now().UnixMicro(), 128)
+		if err != nil || n == 0 {
+			return err
+		}
+	}
 }
 
 func migrateOnly(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	if cfg.DBDSN == "" {
 		return errors.New(config.EnvDBDSN + " is required")
 	}
-	db, err := openDB(ctx, cfg.DBDSN)
+	db, err := openDB(ctx, cfg)
 	if err != nil {
 		return err
 	}
@@ -334,7 +349,7 @@ func authenticator(cfg config.Config, logger *slog.Logger) (ports.Authenticator,
 	if len(cfg.AuthTokens) == 0 {
 		logger.Warn("no " + config.EnvAuthTokens + " configured: every authenticated endpoint answers 401")
 	}
-	return api.NewStaticTokens(cfg.AuthTokens)
+	return api.NewGrantedTokens(cfg.AuthTokens, cfg.ActorGrants)
 }
 
 // serve runs the HTTP server on ln until ctx is canceled, then shuts down
@@ -348,7 +363,7 @@ func serve(ctx context.Context, cfg config.Config, ln net.Listener, logger *slog
 	var svc *core.Service
 	var fwd *outbox.Forwarder
 	if cfg.DBDSN != "" {
-		db, err := openDB(ctx, cfg.DBDSN)
+		db, err := openDB(ctx, cfg)
 		if err != nil {
 			return err
 		}
@@ -416,13 +431,31 @@ func serve(ctx context.Context, cfg config.Config, ln net.Listener, logger *slog
 			readiness = append(readiness, api.ReadinessCheck{Name: "outbox", Code: api.CodeDBUnavailable, Required: true,
 				Check: fwd.CheckSink})
 		}
-		svc, err = core.New(core.Config{TenantID: cfg.TenantID, StorageBackendID: primary, MaxUploadBytes: cfg.MaxUploadBytes,
+		svc, err = core.New(core.Config{TenantID: cfg.TenantID, StorageBackendID: primary, MaxUploadBytes: cfg.MaxUploadBytes, UploadTTL: cfg.UploadTTL,
 			SmallFileBytes: cfg.SmallFileBytes, PackBytes: cfg.PackBytes, MaxCommitChanges: cfg.MaxCommitChanges, IdempotencyLease: cfg.IdempotencyLease, HostOwnsProjects: cfg.Module()}, deps)
 		if err != nil {
 			return err
 		}
 	} else {
 		logger.Warn("no " + config.EnvDBDSN + " configured: /readyz and every business endpoint answer 503 db_unavailable")
+	}
+	if svc != nil {
+		sweepCtx, stopSweep := context.WithCancel(ctx)
+		defer stopSweep()
+		go func() {
+			ticker := time.NewTicker(time.Minute)
+			defer ticker.Stop()
+			for {
+				if err := svc.ReapUploads(sweepCtx); err != nil && sweepCtx.Err() == nil {
+					logger.Warn("upload cleanup will retry", "err", err)
+				}
+				select {
+				case <-sweepCtx.Done():
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
 	}
 	authn, err := authenticator(cfg, logger)
 	if err != nil {
@@ -442,7 +475,7 @@ func serve(ctx context.Context, cfg config.Config, ln net.Listener, logger *slog
 		Version:       version,
 		Pseudonym:     pseudo.Pseudonym,
 		// The upload limit is MaxUploadBytes (core).
-		MaxJSONBodyBytes: cfg.MaxJSONBodyBytes,
+		MaxJSONBodyBytes: cfg.MaxJSONBodyBytes, UploadTimeout: cfg.UploadTimeout, UploadConcurrency: cfg.UploadConcurrency, TreeConcurrency: cfg.TreeConcurrency,
 	}
 	if cfg.Module() {
 		opts.TrustedHeaderPrefix, opts.NoProjects = cfg.TrustedHeaderPrefix, true
@@ -454,7 +487,10 @@ func serve(ctx context.Context, cfg config.Config, ln net.Listener, logger *slog
 				StalledSince: st.StalledSince, LastError: st.LastError}, err
 		}
 	}
+	requests, stopRequests := context.WithCancel(context.Background())
+	defer stopRequests()
 	srv := &http.Server{
+		BaseContext:       func(net.Listener) context.Context { return requests },
 		Handler:           api.NewHandler(opts),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
@@ -490,6 +526,11 @@ func serve(ctx context.Context, cfg config.Config, ln net.Listener, logger *slog
 	sctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
 	shutdownErr := srv.Shutdown(sctx)
+	if errors.Is(shutdownErr, context.DeadlineExceeded) {
+		logger.Warn("shutdown budget exhausted; interrupting outstanding requests")
+		stopRequests()
+		shutdownErr = srv.Close()
+	}
 	stopForwarder()
 	select {
 	case <-forwarderDone:
