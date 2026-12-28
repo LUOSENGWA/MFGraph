@@ -302,3 +302,64 @@ func TestModuleProjectRestoreCrash(t *testing.T) {
 		t.Fatal(data)
 	}
 }
+
+// An absent S3 binding must not hide project metadata or block a POSIX
+// member. Once the original binding is restored, only the S3 head moves.
+func TestStandaloneS3ProjectRestore(t *testing.T) {
+	e := newEnv(t)
+	local := start(t, e)
+	a := seed(t, local.client(tokenA))
+	local.stop()
+	useS3(t, e)
+	mixed := start(t, e)
+	c := mixed.client(tokenA)
+	b := c.createWorkspace(a.ws.ProjectId)
+	c.commit(b.WorkspaceId, b.MainBranchId, 1, put("a.txt", c.upload(b.WorkspaceId, "remote")))
+	base := "/api/v1/projects/" + a.ws.ProjectId
+	var pc gen.ProjectCommit
+	c.expect(c.json("POST", base+"/commits", map[string]any{"auto_heads": true, "message": "both"}, nil), "mixed project", 201, &pc)
+	for _, w := range []gen.Workspace{a.ws, b} {
+		c.commit(w.WorkspaceId, w.MainBranchId, 2, put("a.txt", c.upload(w.WorkspaceId, "new")))
+	}
+	mixed.stop()
+
+	endpoint, bucket := e["MFGRAPH_S3_ENDPOINT"], e["MFGRAPH_S3_BUCKET"]
+	e["MFGRAPH_BLOB_BACKEND"] = "posix"
+	delete(e, "MFGRAPH_S3_ENDPOINT")
+	delete(e, "MFGRAPH_S3_BUCKET")
+	limited := start(t, e)
+	c = limited.client(tokenA)
+	var op gen.RestoreOperation
+	c.expect(c.json("POST", base+"/restore", gen.NewProjectRestore{ProjectCommitId: pc.ProjectCommitId}, nil), "degraded restore", 200, &op)
+	if op.Status != "partial" || len(op.Entries) != 2 {
+		t.Fatal(op)
+	}
+	for _, v := range op.Entries {
+		if v.WorkspaceId == b.WorkspaceId && (v.Status != "failed" || v.ErrorCode == nil || *v.ErrorCode != "storage_unavailable") {
+			t.Fatal(v)
+		}
+	}
+	path := base + "/restore-operations/" + op.OperationId
+	c.expect(c.json("GET", path, nil, nil), "degraded status", 200, nil)
+	before := c.mainBranch(a.ws)
+	if before.Generation != 4 {
+		t.Fatal(before)
+	}
+	limited.stop()
+
+	e["MFGRAPH_S3_ENDPOINT"], e["MFGRAPH_S3_BUCKET"] = endpoint, bucket
+	c = start(t, e).client(tokenA)
+	var done gen.RestoreOperation
+	c.expect(c.json("POST", path+"/retry", nil, map[string]string{"Idempotency-Key": "binding-restored"}), "recovered", 200, &done)
+	after, remote := c.mainBranch(a.ws), c.mainBranch(b)
+	if done.Status != "completed" || done.Attempt != 2 || before.HeadSnapshotId == nil || after.HeadSnapshotId == nil || *before.HeadSnapshotId != *after.HeadSnapshotId || after.Generation != 4 || remote.Generation != 4 || remote.HeadSnapshotId == nil {
+		t.Fatal(done, after, remote)
+	}
+	for snap, want := range map[string]string{*after.HeadSnapshotId: contentA, *remote.HeadSnapshotId: "remote"} {
+		res := c.file(snap, "a.txt", nil)
+		c.expect(res, "restored member", 200, nil)
+		if string(res.body) != want {
+			t.Fatal("wrong backend contents")
+		}
+	}
+}
