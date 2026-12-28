@@ -132,10 +132,13 @@ info:
       `404 not_found`. In module mode a request sees exactly the resources
       of its project; the project endpoints answer `404` there, because the
       host platform owns the projects.
-    * **Events.** Every change records events in its own transaction
-      (`mfgraph.workspace_created`, `mfgraph.branch_created`,
-      `mfgraph.commit_created`, `mfgraph.snapshot_restored`,
-      `mfgraph.branch_updated`); docs/events.md describes them.
+    * **Leases.** A commit, restore, explicit snapshot or upload completion
+      that overlaps a lease requires both X-MFGraph-Lock-Id and
+      X-MFGraph-Fencing-Token. One pair is accepted per request.
+      Split writes that require separate leases. Without an overlapping
+      lease, clients may omit both headers.
+    * **Events.** Workspace, branch, snapshot and lease events are recorded
+      in the transaction that produces them. See docs/events.md for the catalog.
 servers:
   - url: /
 security:
@@ -326,6 +329,54 @@ paths:
         default:
           $ref: '#/components/responses/Error'
   /api/v1/workspaces/{workspace_id}/branches:
+    post:
+      operationId: createBranch
+      summary: Create a branch from a workspace snapshot
+      description: |
+        Start at from_snapshot_id or the current workspace main head. Branch names
+        are unique after Unicode case folding within their scope.
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        db_unavailable, rate_limited, conflict, invalid_path, idempotency_key_reuse,
+        request_too_large.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/WorkspaceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewBranch'
+      responses:
+        '201':
+          description: Create a branch from a workspace snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branch'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        default:
+          $ref: '#/components/responses/Error'
     get:
       tags: [workspaces]
       operationId: listBranches
@@ -688,10 +739,13 @@ paths:
         the original receipt. A different manifest for a completed session
         returns 409. If the whole-file digest fails, correct parts and retry.
         Completion settles the reservation without moving a branch.
-        Errors: invalid_request, conflict, upload_expired, idempotency_key_reuse,
+        Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+        invalid_request, conflict, upload_expired, idempotency_key_reuse,
         quota_exceeded, request_too_large, rate_limited, unauthenticated, capability_denied,
         not_found, db_unavailable, storage_unavailable.
       parameters:
+        - $ref: '#/components/parameters/LeaseIdHeader'
+        - $ref: '#/components/parameters/FenceHeader'
         - $ref: '#/components/parameters/UploadId'
         - $ref: '#/components/parameters/RequestId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -807,7 +861,7 @@ paths:
     post:
       tags: [snapshots]
       operationId: createCommit
-      summary: Commit changes to a branch (the only way to create a snapshot)
+      summary: Commit file changes and advance a branch
       description: |
         Applies `changes` to the head of `branch_id` and creates a snapshot.
         In one database transaction the server inserts the snapshot and its
@@ -837,7 +891,9 @@ paths:
         * Changes that leave the tree as it is are refused
           (`invalid_request` with `details.reason` = `no_changes`).
 
-        Errors: `invalid_request` (400, 415), `unauthenticated` (401),
+        Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+        rate_limited (429), db_unavailable (503), storage_unavailable (503),
+        `invalid_request` (400, 415), `unauthenticated` (401),
         `forbidden` (403), `not_found` (404, workspace or branch),
         `request_too_large` (413), `conflict` (409:
         `expected_generation` is not the current generation, with
@@ -851,6 +907,8 @@ paths:
         when it was uploaded but its object is gone from storage),
         `invalid_path` (422).
       parameters:
+        - $ref: '#/components/parameters/LeaseIdHeader'
+        - $ref: '#/components/parameters/FenceHeader'
         - $ref: '#/components/parameters/WorkspaceId'
         - $ref: '#/components/parameters/RequestId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -885,6 +943,10 @@ paths:
           $ref: '#/components/responses/RequestTooLarge'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/Error'
   /api/v1/workspaces/{workspace_id}/timeline:
@@ -1146,7 +1208,9 @@ paths:
         `{snapshot_id}` nor in the head) is refused with `invalid_request`
         and `details.reason` = `no_changes`.
 
-        Errors: `invalid_request` (400, 415), `unauthenticated` (401),
+        Errors: lock_conflict (409), stale_fencing (409), lock_expired (410),
+        rate_limited (429), db_unavailable (503), storage_unavailable (503),
+        `invalid_request` (400, 415), `unauthenticated` (401),
         `forbidden` (403), `not_found` (404, snapshot or branch),
         `request_too_large` (413), `conflict` (409,
         generation mismatch with `details.current_generation`; or
@@ -1158,6 +1222,8 @@ paths:
         `file_dir_conflict` when a directory above `path` is a file in the
         head).
       parameters:
+        - $ref: '#/components/parameters/LeaseIdHeader'
+        - $ref: '#/components/parameters/FenceHeader'
         - $ref: '#/components/parameters/SnapshotId'
         - $ref: '#/components/parameters/RequestId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -1190,6 +1256,12 @@ paths:
           $ref: '#/components/responses/RequestTooLarge'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '410':
+          $ref: '#/components/responses/Gone'
         default:
           $ref: '#/components/responses/Error'
   /api/v1/workspaces/{workspace_id}/usage:
@@ -1219,6 +1291,467 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/workspaces/{workspace_id}/locks:
+    post:
+      operationId: acquireLock
+      summary: Acquire a workspace lease
+      description: |
+        Use shared or exclusive and an explicit path_prefix. The empty string
+        locks the workspace. Leases span branches and default to 1800 seconds.
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        db_unavailable, rate_limited, lock_conflict, invalid_path, conflict,
+        idempotency_key_reuse, request_too_large.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/WorkspaceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcquireLease'
+      responses:
+        '201':
+          description: Acquire a workspace lease
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaseCredential'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        default:
+          $ref: '#/components/responses/Error'
+    get:
+      operationId: listLocks
+      summary: List active leases without credentials
+      description: |
+        Filter active leases by overlapping path_prefix. No fencing tokens are returned.
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        db_unavailable, rate_limited, invalid_path.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/WorkspaceId'
+        - name: path_prefix
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List active leases without credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaseList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/locks/{lock_id}/renew:
+    post:
+      operationId: renewLock
+      summary: Renew an existing lease
+      description: |
+        Supply the current token in the header or body. If both are present they
+        must agree. Renewal keeps the token and defaults to the previous TTL.
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        db_unavailable, rate_limited, stale_fencing, lock_expired, conflict,
+        idempotency_key_reuse, request_too_large.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/LockId'
+        - $ref: '#/components/parameters/FenceHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenewLease'
+      responses:
+        '200':
+          description: Renew an existing lease
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaseCredential'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/locks/{lock_id}:
+    delete:
+      operationId: releaseLock
+      summary: Release a lease
+      description: |
+        Send the owner token in the header. Releasing the same lease again with
+        the same credentials succeeds without a second event.
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        db_unavailable, rate_limited, stale_fencing, lock_expired.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/LockId'
+        - $ref: '#/components/parameters/ReleaseFenceHeader'
+      responses:
+        '204':
+          description: Release a lease
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/locks/{lock_id}/break-glass:
+    post:
+      operationId: breakLock
+      summary: Force release with an audit reason
+      description: |
+        Requires admin and a nonblank audit reason. Revokes the existing lease.
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        db_unavailable, rate_limited, stale_fencing, lock_expired, conflict,
+        idempotency_key_reuse, request_too_large.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/LockId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminLease'
+      responses:
+        '204':
+          description: Force release with an audit reason
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/locks/{lock_id}/takeover:
+    post:
+      operationId: takeoverLock
+      summary: Replace a lease and invalidate the old credential
+      description: |
+        Requires admin and a nonblank audit reason. The replacement keeps the
+        prefix and mode and receives a new ID and fencing token.
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        db_unavailable, rate_limited, stale_fencing, lock_conflict, lock_expired,
+        conflict, idempotency_key_reuse, request_too_large.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/LockId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminLease'
+      responses:
+        '200':
+          description: Replace a lease and invalidate the old credential
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaseCredential'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/workspaces/{workspace_id}/branches/{branch_id}:
+    delete:
+      operationId: deleteBranch
+      summary: Archive a non-main branch
+      description: |
+        Archive a branch without removing its history. Workspace main is protected.
+        Archive a workstream as a whole to retire its main branch.
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        db_unavailable, rate_limited, conflict.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/BranchId'
+      responses:
+        '204':
+          description: Archive a non-main branch
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/workspaces/{workspace_id}/workstreams:
+    post:
+      operationId: createWorkstream
+      summary: Create a workstream and its default branch
+      description: |
+        Create the workstream and its workstreams/<id>/main branch together.
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        db_unavailable, rate_limited, conflict, idempotency_key_reuse,
+        request_too_large.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/WorkspaceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewWorkstream'
+      responses:
+        '201':
+          description: Create a workstream and its default branch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkstreamCreated'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        default:
+          $ref: '#/components/responses/Error'
+    get:
+      operationId: listWorkstreams
+      summary: List workspace workstreams
+      description: |
+        Page through the workstreams of one visible workspace.
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        db_unavailable, rate_limited.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: List workspace workstreams
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkstreamList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/workstreams/{workstream_id}/archive:
+    post:
+      operationId: archiveWorkstream
+      summary: Archive a workstream and all its branches
+      description: |
+        Archive all branches of the workstream and keep their snapshots readable.
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        db_unavailable, rate_limited, conflict, idempotency_key_reuse.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/WorkstreamId'
+      responses:
+        '204':
+          description: Archive a workstream and all its branches
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/workspaces/{workspace_id}/snapshots:
+    post:
+      operationId: createSnapshot
+      summary: Import a verified root manifest or checkpoint a branch
+      description: |
+        Verify root_manifest.files or checkpoint a populated branch. Set move_branch
+        and expected_generation to advance its head. The current head must be the
+        first parent when moving a nonempty branch. Omit parent_ids to inherit it.
+        Errors: invalid_request, unauthenticated, capability_denied, not_found,
+        db_unavailable, rate_limited, conflict, invalid_path, blob_missing,
+        lock_conflict, stale_fencing, lock_expired, idempotency_key_reuse,
+        request_too_large, storage_unavailable.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/LeaseIdHeader'
+        - $ref: '#/components/parameters/FenceHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExplicitSnapshot'
+      responses:
+        '201':
+          description: Import a verified root manifest or checkpoint a branch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Snapshot'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
         default:
           $ref: '#/components/responses/Error'
 components:
@@ -1251,6 +1784,47 @@ components:
         type: string
         enum: [nosniff]
   parameters:
+    LeaseIdHeader:
+      name: X-MFGraph-Lock-Id
+      in: header
+      description: One lease ID paired with X-MFGraph-Fencing-Token on a protected write.
+      schema:
+        $ref: '#/components/schemas/ULID'
+    FenceHeader:
+      name: X-MFGraph-Fencing-Token
+      in: header
+      description: The token issued for that lease. Renewal and release use the ID in the URL.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    ReleaseFenceHeader:
+      name: X-MFGraph-Fencing-Token
+      in: header
+      required: true
+      description: The owner token of the lease identified by the URL.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    LockId:
+      name: lock_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ULID'
+    BranchId:
+      name: branch_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ULID'
+    WorkstreamId:
+      name: workstream_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ULID'
     RequestId:
       name: X-Request-Id
       in: header
@@ -1347,13 +1921,13 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     Conflict:
-      description: '`conflict` or `idempotency_key_reuse`.'
+      description: '`conflict`, `idempotency_key_reuse`, `lock_conflict` or `stale_fencing`.'
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
     Gone:
-      description: '`blob_missing` for missing content or `upload_expired` for an expired upload session.'
+      description: '`blob_missing`, `upload_expired` or `lock_expired`.'
       content:
         application/json:
           schema:
@@ -1602,6 +2176,200 @@ components:
         quota_bytes:
           type: integer
           format: int64
+    AcquireLease:
+      type: object
+      required: [path_prefix, mode]
+      properties:
+        path_prefix:
+          type: string
+          description: Required. The empty string explicitly selects the entire workspace.
+          x-go-type: '*string'
+        mode:
+          type: string
+          description: shared or exclusive
+        ttl_seconds:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 4294967295
+        holder_instance_id:
+          type: string
+        reason:
+          type: string
+    LeaseCredential:
+      type: object
+      required: [lock_id, fencing_token, mode, expires_at_us]
+      properties:
+        lock_id:
+          $ref: '#/components/schemas/ULID'
+        fencing_token:
+          type: integer
+          format: int64
+        mode:
+          type: string
+        expires_at_us:
+          type: integer
+          format: int64
+    LeaseSummary:
+      type: object
+      required: [lock_id, workspace_id, path_prefix, mode, expires_at_us, owner_ref]
+      properties:
+        lock_id:
+          $ref: '#/components/schemas/ULID'
+        workspace_id:
+          $ref: '#/components/schemas/ULID'
+        path_prefix:
+          type: string
+        mode:
+          type: string
+        expires_at_us:
+          type: integer
+          format: int64
+        owner_ref:
+          $ref: '#/components/schemas/ActorRef'
+        owner_principal_uid:
+          type: string
+          nullable: true
+          pattern: '^[0-7][0-9A-HJKMNP-TV-Z]{25}$'
+        owner_type:
+          type: string
+    LeaseList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeaseSummary'
+    RenewLease:
+      type: object
+      properties:
+        ttl_seconds:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 4294967295
+        fencing_token:
+          type: integer
+          format: int64
+    AdminLease:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+        ttl_seconds:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 4294967295
+        holder_instance_id:
+          type: string
+    NewBranch:
+      type: object
+      required: [branch_name]
+      properties:
+        branch_name:
+          type: string
+        from_snapshot_id:
+          $ref: '#/components/schemas/ULID'
+        workstream_id:
+          $ref: '#/components/schemas/ULID'
+    NewWorkstream:
+      type: object
+      required: [display_name]
+      properties:
+        display_name:
+          type: string
+        scope_node_id:
+          $ref: '#/components/schemas/ULID'
+    Workstream:
+      type: object
+      required: [workstream_id, workspace_id, display_name, status, default_ref_name, created_at, updated_at]
+      properties:
+        workstream_id:
+          $ref: '#/components/schemas/ULID'
+        workspace_id:
+          $ref: '#/components/schemas/ULID'
+        display_name:
+          type: string
+        scope_node_id:
+          $ref: '#/components/schemas/ULID'
+        status:
+          type: string
+        default_ref_name:
+          type: string
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+    WorkstreamList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Workstream'
+        next_cursor:
+          type: string
+          nullable: true
+    WorkstreamCreated:
+      type: object
+      required: [workstream, branch]
+      properties:
+        workstream:
+          $ref: '#/components/schemas/Workstream'
+        branch:
+          $ref: '#/components/schemas/Branch'
+    ManifestFile:
+      type: object
+      required: [path, hash]
+      properties:
+        path:
+          $ref: '#/components/schemas/FilePath'
+        hash:
+          $ref: '#/components/schemas/Hash'
+        mode:
+          type: integer
+        size_bytes:
+          type: integer
+          minimum: 0
+          format: int64
+    RootManifest:
+      type: object
+      required: [files]
+      properties:
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/ManifestFile'
+        root_tree_hash:
+          $ref: '#/components/schemas/Hash'
+    ExplicitSnapshot:
+      type: object
+      properties:
+        branch_id:
+          $ref: '#/components/schemas/ULID'
+        parent_ids:
+          type: array
+          uniqueItems: true
+          maxItems: 255
+          items:
+            $ref: '#/components/schemas/ULID'
+        message:
+          type: string
+        trigger_kind:
+          type: string
+          description: manual (default) or checkpoint
+        root_manifest:
+          $ref: '#/components/schemas/RootManifest'
+        move_branch:
+          type: boolean
+        expected_generation:
+          type: integer
+          minimum: 1
+          format: int64
     ULID:
       type: string
       description: ULID, 26 uppercase Crockford base32 characters.
@@ -1829,11 +2597,13 @@ components:
           $ref: '#/components/schemas/ULID'
         workspace_id:
           $ref: '#/components/schemas/ULID'
+        workstream_id:
+          $ref: '#/components/schemas/ULID'
         branch_name:
           type: string
         ref_name:
           type: string
-          description: '`main`, or `workstreams/<workstream_id>/<branch_name>`.'
+          description: 'Workspace branch name or `workstreams/<workstream_id>/<branch_name>`.'
         branch_type:
           type: string
           description: '`main`, `workstream` or `release`.'
@@ -2023,7 +2793,7 @@ components:
           type: string
         trigger_kind:
           type: string
-          description: '`manual` (commit) or `restore`; more values may be added.'
+          description: 'One of manual, checkpoint, pre_restore or restore.'
         root_tree_hash:
           $ref: '#/components/schemas/Hash'
         tree_format_version:

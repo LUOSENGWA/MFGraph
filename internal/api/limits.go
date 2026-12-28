@@ -40,7 +40,8 @@ func limitWork(o Options) func(http.Handler) http.Handler {
 				// Progress polls may read and hash newly staged S3 parts.
 				pool = uploads
 			case r.Pattern == "GET "+apiBase+"/snapshots/{snapshot_id}/tree", r.Pattern == "GET "+apiBase+"/snapshots/{snapshot_id}/diff",
-				r.Pattern == "POST "+apiBase+"/workspaces/{workspace_id}/commits", r.Pattern == "POST "+apiBase+"/snapshots/{snapshot_id}/restore":
+				r.Pattern == "POST "+apiBase+"/workspaces/{workspace_id}/commits",
+				r.Pattern == "POST "+apiBase+"/workspaces/{workspace_id}/snapshots", r.Pattern == "POST "+apiBase+"/snapshots/{snapshot_id}/restore":
 				pool = trees
 			}
 			if pool != nil {

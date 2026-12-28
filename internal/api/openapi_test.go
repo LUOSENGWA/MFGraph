@@ -41,6 +41,18 @@ func TestOpenAPIValid(t *testing.T) {
 // operations of the first core slice; adding or removing one is a contract
 // change and must be reflected here.
 var wantOperations = []string{
+	"POST /api/v1/workspaces/{workspace_id}/branches",
+	"DELETE /api/v1/workspaces/{workspace_id}/branches/{branch_id}",
+	"POST /api/v1/workspaces/{workspace_id}/workstreams",
+	"GET /api/v1/workspaces/{workspace_id}/workstreams",
+	"POST /api/v1/workstreams/{workstream_id}/archive",
+	"POST /api/v1/workspaces/{workspace_id}/snapshots",
+	"POST /api/v1/workspaces/{workspace_id}/locks",
+	"GET /api/v1/workspaces/{workspace_id}/locks",
+	"POST /api/v1/locks/{lock_id}/renew",
+	"DELETE /api/v1/locks/{lock_id}",
+	"POST /api/v1/locks/{lock_id}/break-glass",
+	"POST /api/v1/locks/{lock_id}/takeover",
 	"GET /api/v1/workspaces/{workspace_id}/usage",
 	"GET /healthz", "GET /readyz",
 	"POST /api/v1/workspaces/{workspace_id}/uploads", "GET /api/v1/workspaces/{workspace_id}/uploads", "GET /api/v1/uploads/{upload_id}", "DELETE /api/v1/uploads/{upload_id}",
@@ -90,6 +102,28 @@ func TestOpenAPIConventions(t *testing.T) {
 			if method == "POST" && params["header:Idempotency-Key"] == nil {
 				t.Errorf("%s: POST without Idempotency-Key", key)
 			}
+			switch op.OperationID {
+			case "createCommit", "restoreSnapshot", "completeUpload", "createSnapshot":
+				for _, name := range []string{"X-MFGraph-Lock-Id", "X-MFGraph-Fencing-Token"} {
+					if p := params["header:"+name]; p == nil || p.Required {
+						t.Errorf("%s must accept optional %s", key, name)
+					}
+				}
+				for _, status := range []string{"409", "410", "429", "503"} {
+					if op.Responses.Value(status) == nil {
+						t.Errorf("%s: missing %s", key, status)
+					}
+				}
+				for _, code := range []string{"lock_conflict", "stale_fencing", "lock_expired"} {
+					if !strings.Contains(op.Description, code) {
+						t.Errorf("%s: missing %s", key, code)
+					}
+				}
+			case "releaseLock":
+				if p := params["header:X-MFGraph-Fencing-Token"]; p == nil || !p.Required {
+					t.Errorf("%s must require the current token", key)
+				}
+			}
 			for _, p := range params {
 				if p.In != "path" {
 					continue
@@ -118,7 +152,7 @@ func TestOpenAPIConventions(t *testing.T) {
 					}
 				}
 			}
-			if op.Description == "" && !health && !strings.Contains(op.Summary, "") {
+			if op.Description == "" && !health {
 				t.Errorf("%s: missing description", key)
 			}
 			if !health && !strings.Contains(op.Description, "Errors:") {
@@ -145,7 +179,7 @@ func TestOpenAPIConventions(t *testing.T) {
 	}
 
 	// List responses: {items, next_cursor}.
-	for _, name := range []string{"BranchList", "SnapshotList", "TreeListing", "Diff"} {
+	for _, name := range []string{"BranchList", "WorkstreamList", "SnapshotList", "TreeListing", "Diff"} {
 		s := doc.Components.Schemas[name].Value
 		if s.Properties["items"] == nil || s.Properties["next_cursor"] == nil || !s.Properties["next_cursor"].Value.Nullable {
 			t.Errorf("%s must have items and nullable next_cursor", name)

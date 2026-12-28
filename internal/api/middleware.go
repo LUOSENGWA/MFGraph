@@ -9,9 +9,11 @@ import (
 	"net/url"
 	"path"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/LUOSENGWA/MFGraph/internal/ids"
 	"github.com/LUOSENGWA/MFGraph/internal/ports"
 )
 
@@ -223,6 +225,26 @@ func Authenticate(a ports.Authenticator, public map[string]bool) func(http.Handl
 			}
 			if slot, ok := r.Context().Value(actorSlotKey{}).(*actorSlot); ok {
 				slot.p, slot.claims, slot.ok = p, rc, true
+			}
+			lockIDs, tokens := r.Header.Values("X-MFGraph-Lock-Id"), r.Header.Values("X-MFGraph-Fencing-Token")
+			if len(lockIDs) > 1 || len(tokens) > 1 {
+				WriteError(w, r, NewError(CodeInvalidRequest, "ambiguous lock credentials", nil))
+				return
+			}
+			if len(lockIDs) == 1 {
+				p.Proof.ID = lockIDs[0]
+				if !ids.Valid(p.Proof.ID) {
+					WriteError(w, r, NewError(CodeInvalidRequest, "invalid lock ID", nil))
+					return
+				}
+			}
+			if len(tokens) == 1 {
+				token, err := strconv.ParseUint(tokens[0], 10, 63)
+				if err != nil || token == 0 {
+					WriteError(w, r, NewError(CodeInvalidRequest, "invalid fencing credential", nil))
+					return
+				}
+				p.Proof.Token = int64(token)
 			}
 			ctx := context.WithValue(context.WithValue(r.Context(), principalKey{}, p), claimsKey{}, rc)
 			next.ServeHTTP(w, r.WithContext(ctx))

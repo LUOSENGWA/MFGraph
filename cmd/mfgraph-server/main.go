@@ -446,6 +446,9 @@ func serve(ctx context.Context, cfg config.Config, ln net.Listener, logger *slog
 			ticker := time.NewTicker(time.Minute)
 			defer ticker.Stop()
 			for {
+				if err := svc.SweepLeases(sweepCtx); err != nil && sweepCtx.Err() == nil {
+					logger.Warn("lease cleanup will retry", "err", err)
+				}
 				if err := svc.ReapUploads(sweepCtx); err != nil && sweepCtx.Err() == nil {
 					logger.Warn("upload cleanup will retry", "err", err)
 				}

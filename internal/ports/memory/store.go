@@ -35,6 +35,9 @@ type blobKey struct {
 type idemKey struct{ actor, route, key string }
 
 type state struct {
+	streams    map[string]ports.Workstream
+	fences     map[string]int64
+	leases     map[string]ports.Lease
 	packs      map[blobKey]ports.PackWrite
 	projects   map[string]ports.Project
 	workspaces map[string]ports.Workspace
@@ -55,6 +58,8 @@ type state struct {
 
 func newState() *state {
 	return &state{
+		streams: map[string]ports.Workstream{},
+		fences:  map[string]int64{}, leases: map[string]ports.Lease{},
 		packs:      map[blobKey]ports.PackWrite{},
 		projects:   map[string]ports.Project{},
 		workspaces: map[string]ports.Workspace{},
@@ -84,6 +89,8 @@ func cloneMap[K comparable, V any](m map[K]V) map[K]V {
 // modified in place.
 func (s *state) clone() *state {
 	return &state{
+		streams: cloneMap(s.streams),
+		fences:  cloneMap(s.fences), leases: cloneMap(s.leases),
 		packs:      cloneMap(s.packs),
 		projects:   cloneMap(s.projects),
 		workspaces: cloneMap(s.workspaces),

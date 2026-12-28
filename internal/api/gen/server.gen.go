@@ -183,6 +183,19 @@ func (e TreeEntryType) Valid() bool {
 	}
 }
 
+// AcquireLease defines model for AcquireLease.
+type AcquireLease struct {
+	HolderInstanceId *string `json:"holder_instance_id,omitempty"`
+
+	// Mode shared or exclusive
+	Mode string `json:"mode"`
+
+	// PathPrefix Required. The empty string explicitly selects the entire workspace.
+	PathPrefix *string `json:"path_prefix"`
+	Reason     *string `json:"reason,omitempty"`
+	TtlSeconds *int64  `json:"ttl_seconds,omitempty"`
+}
+
 // ActorRef Actor reference: the identity string of whoever performed an operation
 // (the authenticated caller, or the actor it acted on behalf of). A host
 // platform passes its own identity strings, for example a worker name, a
@@ -195,6 +208,13 @@ func (e TreeEntryType) Valid() bool {
 //
 // Example: manager
 type ActorRef = string
+
+// AdminLease defines model for AdminLease.
+type AdminLease struct {
+	HolderInstanceId *string `json:"holder_instance_id,omitempty"`
+	Reason           string  `json:"reason"`
+	TtlSeconds       *int64  `json:"ttl_seconds,omitempty"`
+}
 
 // Branch defines model for Branch.
 type Branch struct {
@@ -218,7 +238,7 @@ type Branch struct {
 	// HeadSnapshotId Head snapshot; null for a branch without commits.
 	HeadSnapshotId *string `json:"head_snapshot_id"`
 
-	// RefName `main`, or `workstreams/<workstream_id>/<branch_name>`.
+	// RefName Workspace branch name or `workstreams/<workstream_id>/<branch_name>`.
 	RefName string `json:"ref_name"`
 
 	// Status `active` or `archived`.
@@ -233,6 +253,11 @@ type Branch struct {
 	//
 	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
 	WorkspaceId ULID `json:"workspace_id"`
+
+	// WorkstreamId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	WorkstreamId *ULID `json:"workstream_id,omitempty"`
 }
 
 // BranchList defines model for BranchList.
@@ -400,6 +425,22 @@ type Error struct {
 	RequestId *string `json:"request_id,omitempty"`
 }
 
+// ExplicitSnapshot defines model for ExplicitSnapshot.
+type ExplicitSnapshot struct {
+	// BranchId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	BranchId           *ULID         `json:"branch_id,omitempty"`
+	ExpectedGeneration *int64        `json:"expected_generation,omitempty"`
+	Message            *string       `json:"message,omitempty"`
+	MoveBranch         *bool         `json:"move_branch,omitempty"`
+	ParentIds          *[]ULID       `json:"parent_ids,omitempty"`
+	RootManifest       *RootManifest `json:"root_manifest,omitempty"`
+
+	// TriggerKind manual (default) or checkpoint
+	TriggerKind *string `json:"trigger_kind,omitempty"`
+}
+
 // FileMode 420 (0644, regular file) or 493 (0755, executable).
 type FileMode int
 
@@ -450,6 +491,96 @@ type InitUploadBody struct {
 	// Example: docs/specs/format.md
 	Path      FilePath `json:"path"`
 	SizeBytes *int64   `json:"size_bytes"`
+}
+
+// LeaseCredential defines model for LeaseCredential.
+type LeaseCredential struct {
+	ExpiresAtUs  int64 `json:"expires_at_us"`
+	FencingToken int64 `json:"fencing_token"`
+
+	// LockId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	LockId ULID   `json:"lock_id"`
+	Mode   string `json:"mode"`
+}
+
+// LeaseList defines model for LeaseList.
+type LeaseList struct {
+	Items []LeaseSummary `json:"items"`
+}
+
+// LeaseSummary defines model for LeaseSummary.
+type LeaseSummary struct {
+	ExpiresAtUs int64 `json:"expires_at_us"`
+
+	// LockId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	LockId            ULID    `json:"lock_id"`
+	Mode              string  `json:"mode"`
+	OwnerPrincipalUid *string `json:"owner_principal_uid,omitempty"`
+
+	// OwnerRef Actor reference: the identity string of whoever performed an operation
+	// (the authenticated caller, or the actor it acted on behalf of). A host
+	// platform passes its own identity strings, for example a worker name, a
+	// user name such as `manager`, or an ID such as `@alice:example.com`; in
+	// a standalone deployment it is the string form of the principal's ULID.
+	// Non-empty valid UTF-8, at most 255 bytes (not characters), no control
+	// characters (U+0000-U+001F, U+007F-U+009F). Stored exactly as given and
+	// compared byte for byte: no Unicode normalization, no case folding, no
+	// check that it is a ULID (`a` and `a ` are two actors).
+	//
+	//
+	// Example: manager
+	OwnerRef   ActorRef `json:"owner_ref"`
+	OwnerType  *string  `json:"owner_type,omitempty"`
+	PathPrefix string   `json:"path_prefix"`
+
+	// WorkspaceId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	WorkspaceId ULID `json:"workspace_id"`
+}
+
+// ManifestFile defines model for ManifestFile.
+type ManifestFile struct {
+	// Hash `sha256:` followed by 64 lowercase hex digits.
+	//
+	// Example: sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824
+	Hash Hash `json:"hash"`
+	Mode *int `json:"mode,omitempty"`
+
+	// Path Relative file path; see "File paths" and "Looking up a path" in the API description.
+	//
+	// Example: docs/specs/format.md
+	Path      FilePath `json:"path"`
+	SizeBytes *int64   `json:"size_bytes,omitempty"`
+}
+
+// NewBranch defines model for NewBranch.
+type NewBranch struct {
+	BranchName string `json:"branch_name"`
+
+	// FromSnapshotId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	FromSnapshotId *ULID `json:"from_snapshot_id,omitempty"`
+
+	// WorkstreamId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	WorkstreamId *ULID `json:"workstream_id,omitempty"`
+}
+
+// NewWorkstream defines model for NewWorkstream.
+type NewWorkstream struct {
+	DisplayName string `json:"display_name"`
+
+	// ScopeNodeId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	ScopeNodeId *ULID `json:"scope_node_id,omitempty"`
 }
 
 // PartETag defines model for PartETag.
@@ -564,6 +695,12 @@ type ReadinessOutbox struct {
 	StalledSince *Timestamp `json:"stalled_since,omitempty"`
 }
 
+// RenewLease defines model for RenewLease.
+type RenewLease struct {
+	FencingToken *int64 `json:"fencing_token,omitempty"`
+	TtlSeconds   *int64 `json:"ttl_seconds,omitempty"`
+}
+
 // RestoreRequest defines model for RestoreRequest.
 type RestoreRequest struct {
 	// BranchId ULID, 26 uppercase Crockford base32 characters.
@@ -577,6 +714,16 @@ type RestoreRequest struct {
 	//
 	// Example: docs/specs/format.md
 	Path *FilePath `json:"path,omitempty"`
+}
+
+// RootManifest defines model for RootManifest.
+type RootManifest struct {
+	Files []ManifestFile `json:"files"`
+
+	// RootTreeHash `sha256:` followed by 64 lowercase hex digits.
+	//
+	// Example: sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824
+	RootTreeHash *Hash `json:"root_tree_hash,omitempty"`
 }
 
 // Snapshot A snapshot: an immutable version of the workspace tree. The author is
@@ -663,7 +810,7 @@ type Snapshot struct {
 	TotalBytes        int64 `json:"total_bytes"`
 	TreeFormatVersion int32 `json:"tree_format_version"`
 
-	// TriggerKind `manual` (commit) or `restore`; more values may be added.
+	// TriggerKind One of manual, checkpoint, pre_restore or restore.
 	TriggerKind string `json:"trigger_kind"`
 
 	// WorkspaceId ULID, 26 uppercase Crockford base32 characters.
@@ -900,19 +1047,83 @@ type WorkspaceUsage struct {
 	WorkspaceId ULID `json:"workspace_id"`
 }
 
+// Workstream defines model for Workstream.
+type Workstream struct {
+	// CreatedAt RFC 3339, UTC (`Z`), up to microsecond precision.
+	//
+	// Example: 2026-11-13T08:30:00.123456Z
+	CreatedAt      Timestamp `json:"created_at"`
+	DefaultRefName string    `json:"default_ref_name"`
+	DisplayName    string    `json:"display_name"`
+
+	// ScopeNodeId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	ScopeNodeId *ULID  `json:"scope_node_id,omitempty"`
+	Status      string `json:"status"`
+
+	// UpdatedAt RFC 3339, UTC (`Z`), up to microsecond precision.
+	//
+	// Example: 2026-11-13T08:30:00.123456Z
+	UpdatedAt Timestamp `json:"updated_at"`
+
+	// WorkspaceId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	WorkspaceId ULID `json:"workspace_id"`
+
+	// WorkstreamId ULID, 26 uppercase Crockford base32 characters.
+	//
+	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+	WorkstreamId ULID `json:"workstream_id"`
+}
+
+// WorkstreamCreated defines model for WorkstreamCreated.
+type WorkstreamCreated struct {
+	Branch     Branch     `json:"branch"`
+	Workstream Workstream `json:"workstream"`
+}
+
+// WorkstreamList defines model for WorkstreamList.
+type WorkstreamList struct {
+	Items      []Workstream `json:"items"`
+	NextCursor *string      `json:"next_cursor,omitempty"`
+}
+
+// BranchId ULID, 26 uppercase Crockford base32 characters.
+//
+// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+type BranchId = ULID
+
 // Cursor defines model for Cursor.
 type Cursor = string
+
+// FenceHeader defines model for FenceHeader.
+type FenceHeader = int64
 
 // IdempotencyKey defines model for IdempotencyKey.
 type IdempotencyKey = string
 
+// LeaseIdHeader ULID, 26 uppercase Crockford base32 characters.
+//
+// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+type LeaseIdHeader = ULID
+
 // Limit defines model for Limit.
 type Limit = int32
+
+// LockId ULID, 26 uppercase Crockford base32 characters.
+//
+// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+type LockId = ULID
 
 // ProjectId ULID, 26 uppercase Crockford base32 characters.
 //
 // Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
 type ProjectId = ULID
+
+// ReleaseFenceHeader defines model for ReleaseFenceHeader.
+type ReleaseFenceHeader = int64
 
 // RequestId defines model for RequestId.
 type RequestId = string
@@ -931,6 +1142,11 @@ type UploadId = ULID
 //
 // Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
 type WorkspaceId = ULID
+
+// WorkstreamId ULID, 26 uppercase Crockford base32 characters.
+//
+// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
+type WorkstreamId = ULID
 
 // BadRequest defines model for BadRequest.
 type BadRequest = Error
@@ -970,6 +1186,45 @@ type UnsupportedMediaType = Error
 
 // UploadTimeout defines model for UploadTimeout.
 type UploadTimeout = Error
+
+// ReleaseLockParams defines parameters for ReleaseLock.
+type ReleaseLockParams struct {
+	// XRequestId Client request ID; reused when valid, otherwise replaced.
+	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
+
+	// XMFGraphFencingToken The owner token of the lease identified by the URL.
+	XMFGraphFencingToken ReleaseFenceHeader `json:"X-MFGraph-Fencing-Token"`
+}
+
+// BreakLockParams defines parameters for BreakLock.
+type BreakLockParams struct {
+	// XRequestId Client request ID; reused when valid, otherwise replaced.
+	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
+
+	// IdempotencyKey Retry key (UUID or ULID recommended); see Conventions.
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// RenewLockParams defines parameters for RenewLock.
+type RenewLockParams struct {
+	// XRequestId Client request ID; reused when valid, otherwise replaced.
+	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
+
+	// IdempotencyKey Retry key (UUID or ULID recommended); see Conventions.
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+
+	// XMFGraphFencingToken The token issued for that lease. Renewal and release use the ID in the URL.
+	XMFGraphFencingToken *FenceHeader `json:"X-MFGraph-Fencing-Token,omitempty"`
+}
+
+// TakeoverLockParams defines parameters for TakeoverLock.
+type TakeoverLockParams struct {
+	// XRequestId Client request ID; reused when valid, otherwise replaced.
+	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
+
+	// IdempotencyKey Retry key (UUID or ULID recommended); see Conventions.
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
 
 // UploadObjectParams defines parameters for UploadObject.
 type UploadObjectParams struct {
@@ -1026,6 +1281,12 @@ type GetSnapshotFileParams struct {
 
 // RestoreSnapshotParams defines parameters for RestoreSnapshot.
 type RestoreSnapshotParams struct {
+	// XMFGraphLockId One lease ID paired with X-MFGraph-Fencing-Token on a protected write.
+	XMFGraphLockId *LeaseIdHeader `json:"X-MFGraph-Lock-Id,omitempty"`
+
+	// XMFGraphFencingToken The token issued for that lease. Renewal and release use the ID in the URL.
+	XMFGraphFencingToken *FenceHeader `json:"X-MFGraph-Fencing-Token,omitempty"`
+
 	// XRequestId Client request ID; reused when valid, otherwise replaced.
 	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
 
@@ -1060,6 +1321,12 @@ type GetUploadParams struct {
 
 // CompleteUploadParams defines parameters for CompleteUpload.
 type CompleteUploadParams struct {
+	// XMFGraphLockId One lease ID paired with X-MFGraph-Fencing-Token on a protected write.
+	XMFGraphLockId *LeaseIdHeader `json:"X-MFGraph-Lock-Id,omitempty"`
+
+	// XMFGraphFencingToken The token issued for that lease. Renewal and release use the ID in the URL.
+	XMFGraphFencingToken *FenceHeader `json:"X-MFGraph-Fencing-Token,omitempty"`
+
 	// XRequestId Client request ID; reused when valid, otherwise replaced.
 	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
 
@@ -1109,8 +1376,46 @@ type ListBranchesParams struct {
 	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
 }
 
+// CreateBranchParams defines parameters for CreateBranch.
+type CreateBranchParams struct {
+	// XRequestId Client request ID; reused when valid, otherwise replaced.
+	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
+
+	// IdempotencyKey Retry key (UUID or ULID recommended); see Conventions.
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// DeleteBranchParams defines parameters for DeleteBranch.
+type DeleteBranchParams struct {
+	// XRequestId Client request ID; reused when valid, otherwise replaced.
+	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
+}
+
 // CreateCommitParams defines parameters for CreateCommit.
 type CreateCommitParams struct {
+	// XMFGraphLockId One lease ID paired with X-MFGraph-Fencing-Token on a protected write.
+	XMFGraphLockId *LeaseIdHeader `json:"X-MFGraph-Lock-Id,omitempty"`
+
+	// XMFGraphFencingToken The token issued for that lease. Renewal and release use the ID in the URL.
+	XMFGraphFencingToken *FenceHeader `json:"X-MFGraph-Fencing-Token,omitempty"`
+
+	// XRequestId Client request ID; reused when valid, otherwise replaced.
+	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
+
+	// IdempotencyKey Retry key (UUID or ULID recommended); see Conventions.
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// ListLocksParams defines parameters for ListLocks.
+type ListLocksParams struct {
+	PathPrefix *string `form:"path_prefix,omitempty" json:"path_prefix,omitempty"`
+
+	// XRequestId Client request ID; reused when valid, otherwise replaced.
+	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
+}
+
+// AcquireLockParams defines parameters for AcquireLock.
+type AcquireLockParams struct {
 	// XRequestId Client request ID; reused when valid, otherwise replaced.
 	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
 
@@ -1125,6 +1430,21 @@ type PutObjectParams struct {
 
 	// XRequestId Client request ID; reused when valid, otherwise replaced.
 	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
+}
+
+// CreateSnapshotParams defines parameters for CreateSnapshot.
+type CreateSnapshotParams struct {
+	// XRequestId Client request ID; reused when valid, otherwise replaced.
+	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
+
+	// IdempotencyKey Retry key (UUID or ULID recommended); see Conventions.
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+
+	// XMFGraphLockId One lease ID paired with X-MFGraph-Fencing-Token on a protected write.
+	XMFGraphLockId *LeaseIdHeader `json:"X-MFGraph-Lock-Id,omitempty"`
+
+	// XMFGraphFencingToken The token issued for that lease. Renewal and release use the ID in the URL.
+	XMFGraphFencingToken *FenceHeader `json:"X-MFGraph-Fencing-Token,omitempty"`
 }
 
 // GetTimelineParams defines parameters for GetTimeline.
@@ -1164,6 +1484,34 @@ type GetWorkspaceUsageParams struct {
 	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
 }
 
+// ListWorkstreamsParams defines parameters for ListWorkstreams.
+type ListWorkstreamsParams struct {
+	// Cursor Opaque cursor from `next_cursor` of the previous page.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Limit  *Limit  `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// XRequestId Client request ID; reused when valid, otherwise replaced.
+	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
+}
+
+// CreateWorkstreamParams defines parameters for CreateWorkstream.
+type CreateWorkstreamParams struct {
+	// XRequestId Client request ID; reused when valid, otherwise replaced.
+	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
+
+	// IdempotencyKey Retry key (UUID or ULID recommended); see Conventions.
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// ArchiveWorkstreamParams defines parameters for ArchiveWorkstream.
+type ArchiveWorkstreamParams struct {
+	// XRequestId Client request ID; reused when valid, otherwise replaced.
+	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
+
+	// IdempotencyKey Retry key (UUID or ULID recommended); see Conventions.
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
 // GetHealthzParams defines parameters for GetHealthz.
 type GetHealthzParams struct {
 	// XRequestId Client request ID; reused when valid, otherwise replaced.
@@ -1175,6 +1523,15 @@ type GetReadyzParams struct {
 	// XRequestId Client request ID; reused when valid, otherwise replaced.
 	XRequestId *RequestId `json:"X-Request-Id,omitempty"`
 }
+
+// BreakLockJSONRequestBody defines body for BreakLock for application/json ContentType.
+type BreakLockJSONRequestBody = AdminLease
+
+// RenewLockJSONRequestBody defines body for RenewLock for application/json ContentType.
+type RenewLockJSONRequestBody = RenewLease
+
+// TakeoverLockJSONRequestBody defines body for TakeoverLock for application/json ContentType.
+type TakeoverLockJSONRequestBody = AdminLease
 
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = CreateProjectRequest
@@ -1191,14 +1548,38 @@ type SignUploadPartsJSONRequestBody = PartNumbers
 // CreateWorkspaceJSONRequestBody defines body for CreateWorkspace for application/json ContentType.
 type CreateWorkspaceJSONRequestBody = CreateWorkspaceRequest
 
+// CreateBranchJSONRequestBody defines body for CreateBranch for application/json ContentType.
+type CreateBranchJSONRequestBody = NewBranch
+
 // CreateCommitJSONRequestBody defines body for CreateCommit for application/json ContentType.
 type CreateCommitJSONRequestBody = CommitRequest
+
+// AcquireLockJSONRequestBody defines body for AcquireLock for application/json ContentType.
+type AcquireLockJSONRequestBody = AcquireLease
+
+// CreateSnapshotJSONRequestBody defines body for CreateSnapshot for application/json ContentType.
+type CreateSnapshotJSONRequestBody = ExplicitSnapshot
 
 // InitUploadJSONRequestBody defines body for InitUpload for application/json ContentType.
 type InitUploadJSONRequestBody = InitUploadBody
 
+// CreateWorkstreamJSONRequestBody defines body for CreateWorkstream for application/json ContentType.
+type CreateWorkstreamJSONRequestBody = NewWorkstream
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ReleaseLock Release a lease
+	// (DELETE /api/v1/locks/{lock_id})
+	ReleaseLock(w http.ResponseWriter, r *http.Request, lockId LockId, params ReleaseLockParams)
+	// BreakLock Force release with an audit reason
+	// (POST /api/v1/locks/{lock_id}/break-glass)
+	BreakLock(w http.ResponseWriter, r *http.Request, lockId LockId, params BreakLockParams)
+	// RenewLock Renew an existing lease
+	// (POST /api/v1/locks/{lock_id}/renew)
+	RenewLock(w http.ResponseWriter, r *http.Request, lockId LockId, params RenewLockParams)
+	// TakeoverLock Replace a lease and invalidate the old credential
+	// (POST /api/v1/locks/{lock_id}/takeover)
+	TakeoverLock(w http.ResponseWriter, r *http.Request, lockId LockId, params TakeoverLockParams)
 	// UploadObject Upload a whole file into the workspace staging area (upload path)
 	// (PUT /api/v1/objects/{workspace_id})
 	UploadObject(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params UploadObjectParams)
@@ -1247,12 +1628,27 @@ type ServerInterface interface {
 	// ListBranches List the branches of a workspace
 	// (GET /api/v1/workspaces/{workspace_id}/branches)
 	ListBranches(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params ListBranchesParams)
-	// CreateCommit Commit changes to a branch (the only way to create a snapshot)
+	// CreateBranch Create a branch from a workspace snapshot
+	// (POST /api/v1/workspaces/{workspace_id}/branches)
+	CreateBranch(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params CreateBranchParams)
+	// DeleteBranch Archive a non-main branch
+	// (DELETE /api/v1/workspaces/{workspace_id}/branches/{branch_id})
+	DeleteBranch(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, branchId BranchId, params DeleteBranchParams)
+	// CreateCommit Commit file changes and advance a branch
 	// (POST /api/v1/workspaces/{workspace_id}/commits)
 	CreateCommit(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params CreateCommitParams)
+	// ListLocks List active leases without credentials
+	// (GET /api/v1/workspaces/{workspace_id}/locks)
+	ListLocks(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params ListLocksParams)
+	// AcquireLock Acquire a workspace lease
+	// (POST /api/v1/workspaces/{workspace_id}/locks)
+	AcquireLock(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params AcquireLockParams)
 	// PutObject Upload a whole file into the workspace staging area
 	// (PUT /api/v1/workspaces/{workspace_id}/objects)
 	PutObject(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params PutObjectParams)
+	// CreateSnapshot Import a verified root manifest or checkpoint a branch
+	// (POST /api/v1/workspaces/{workspace_id}/snapshots)
+	CreateSnapshot(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params CreateSnapshotParams)
 	// GetTimeline List snapshots, newest first
 	// (GET /api/v1/workspaces/{workspace_id}/timeline)
 	GetTimeline(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params GetTimelineParams)
@@ -1265,6 +1661,15 @@ type ServerInterface interface {
 	// GetWorkspaceUsage Read storage usage and the current workspace limit
 	// (GET /api/v1/workspaces/{workspace_id}/usage)
 	GetWorkspaceUsage(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params GetWorkspaceUsageParams)
+	// ListWorkstreams List workspace workstreams
+	// (GET /api/v1/workspaces/{workspace_id}/workstreams)
+	ListWorkstreams(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params ListWorkstreamsParams)
+	// CreateWorkstream Create a workstream and its default branch
+	// (POST /api/v1/workspaces/{workspace_id}/workstreams)
+	CreateWorkstream(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params CreateWorkstreamParams)
+	// ArchiveWorkstream Archive a workstream and all its branches
+	// (POST /api/v1/workstreams/{workstream_id}/archive)
+	ArchiveWorkstream(w http.ResponseWriter, r *http.Request, workstreamId WorkstreamId, params ArchiveWorkstreamParams)
 	// GetHealthz Liveness probe
 	// (GET /healthz)
 	GetHealthz(w http.ResponseWriter, r *http.Request, params GetHealthzParams)
@@ -1281,6 +1686,305 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// ReleaseLock operation middleware
+func (siw *ServerInterfaceWrapper) ReleaseLock(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "lock_id" -------------
+	var lockId LockId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "lock_id", r.PathValue("lock_id"), &lockId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "lock_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReleaseLockParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	// ------------- Required header parameter "X-MFGraph-Fencing-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-MFGraph-Fencing-Token")]; found {
+		var XMFGraphFencingToken ReleaseFenceHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-MFGraph-Fencing-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-MFGraph-Fencing-Token", valueList[0], &XMFGraphFencingToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "integer", Format: "int64"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-MFGraph-Fencing-Token", Err: err})
+			return
+		}
+
+		params.XMFGraphFencingToken = XMFGraphFencingToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-MFGraph-Fencing-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-MFGraph-Fencing-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReleaseLock(w, r, lockId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// BreakLock operation middleware
+func (siw *ServerInterfaceWrapper) BreakLock(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "lock_id" -------------
+	var lockId LockId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "lock_id", r.PathValue("lock_id"), &lockId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "lock_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params BreakLockParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BreakLock(w, r, lockId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RenewLock operation middleware
+func (siw *ServerInterfaceWrapper) RenewLock(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "lock_id" -------------
+	var lockId LockId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "lock_id", r.PathValue("lock_id"), &lockId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "lock_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RenewLockParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	// ------------- Optional header parameter "X-MFGraph-Fencing-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-MFGraph-Fencing-Token")]; found {
+		var XMFGraphFencingToken FenceHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-MFGraph-Fencing-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-MFGraph-Fencing-Token", valueList[0], &XMFGraphFencingToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int64"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-MFGraph-Fencing-Token", Err: err})
+			return
+		}
+
+		params.XMFGraphFencingToken = &XMFGraphFencingToken
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RenewLock(w, r, lockId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// TakeoverLock operation middleware
+func (siw *ServerInterfaceWrapper) TakeoverLock(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "lock_id" -------------
+	var lockId LockId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "lock_id", r.PathValue("lock_id"), &lockId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "lock_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params TakeoverLockParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TakeoverLock(w, r, lockId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // UploadObject operation middleware
 func (siw *ServerInterfaceWrapper) UploadObject(w http.ResponseWriter, r *http.Request) {
@@ -1721,6 +2425,44 @@ func (siw *ServerInterfaceWrapper) RestoreSnapshot(w http.ResponseWriter, r *htt
 
 	headers := r.Header
 
+	// ------------- Optional header parameter "X-MFGraph-Lock-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-MFGraph-Lock-Id")]; found {
+		var XMFGraphLockId LeaseIdHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-MFGraph-Lock-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-MFGraph-Lock-Id", valueList[0], &XMFGraphLockId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-MFGraph-Lock-Id", Err: err})
+			return
+		}
+
+		params.XMFGraphLockId = &XMFGraphLockId
+
+	}
+
+	// ------------- Optional header parameter "X-MFGraph-Fencing-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-MFGraph-Fencing-Token")]; found {
+		var XMFGraphFencingToken FenceHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-MFGraph-Fencing-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-MFGraph-Fencing-Token", valueList[0], &XMFGraphFencingToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int64"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-MFGraph-Fencing-Token", Err: err})
+			return
+		}
+
+		params.XMFGraphFencingToken = &XMFGraphFencingToken
+
+	}
+
 	// ------------- Optional header parameter "X-Request-Id" -------------
 	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
 		var XRequestId RequestId
@@ -1978,6 +2720,44 @@ func (siw *ServerInterfaceWrapper) CompleteUpload(w http.ResponseWriter, r *http
 	var params CompleteUploadParams
 
 	headers := r.Header
+
+	// ------------- Optional header parameter "X-MFGraph-Lock-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-MFGraph-Lock-Id")]; found {
+		var XMFGraphLockId LeaseIdHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-MFGraph-Lock-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-MFGraph-Lock-Id", valueList[0], &XMFGraphLockId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-MFGraph-Lock-Id", Err: err})
+			return
+		}
+
+		params.XMFGraphLockId = &XMFGraphLockId
+
+	}
+
+	// ------------- Optional header parameter "X-MFGraph-Fencing-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-MFGraph-Fencing-Token")]; found {
+		var XMFGraphFencingToken FenceHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-MFGraph-Fencing-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-MFGraph-Fencing-Token", valueList[0], &XMFGraphFencingToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int64"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-MFGraph-Fencing-Token", Err: err})
+			return
+		}
+
+		params.XMFGraphFencingToken = &XMFGraphFencingToken
+
+	}
 
 	// ------------- Optional header parameter "X-Request-Id" -------------
 	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
@@ -2346,8 +3126,8 @@ func (siw *ServerInterfaceWrapper) ListBranches(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
-// CreateCommit operation middleware
-func (siw *ServerInterfaceWrapper) CreateCommit(w http.ResponseWriter, r *http.Request) {
+// CreateBranch operation middleware
+func (siw *ServerInterfaceWrapper) CreateBranch(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 	_ = err
@@ -2362,7 +3142,7 @@ func (siw *ServerInterfaceWrapper) CreateCommit(w http.ResponseWriter, r *http.R
 	}
 
 	// Parameter object where we will unmarshal all parameters from the context
-	var params CreateCommitParams
+	var params CreateBranchParams
 
 	headers := r.Header
 
@@ -2405,7 +3185,305 @@ func (siw *ServerInterfaceWrapper) CreateCommit(w http.ResponseWriter, r *http.R
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateBranch(w, r, workspaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteBranch operation middleware
+func (siw *ServerInterfaceWrapper) DeleteBranch(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspace_id" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspace_id", r.PathValue("workspace_id"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspace_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "branch_id" -------------
+	var branchId BranchId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "branch_id", r.PathValue("branch_id"), &branchId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "branch_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteBranchParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteBranch(w, r, workspaceId, branchId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateCommit operation middleware
+func (siw *ServerInterfaceWrapper) CreateCommit(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspace_id" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspace_id", r.PathValue("workspace_id"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspace_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateCommitParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-MFGraph-Lock-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-MFGraph-Lock-Id")]; found {
+		var XMFGraphLockId LeaseIdHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-MFGraph-Lock-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-MFGraph-Lock-Id", valueList[0], &XMFGraphLockId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-MFGraph-Lock-Id", Err: err})
+			return
+		}
+
+		params.XMFGraphLockId = &XMFGraphLockId
+
+	}
+
+	// ------------- Optional header parameter "X-MFGraph-Fencing-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-MFGraph-Fencing-Token")]; found {
+		var XMFGraphFencingToken FenceHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-MFGraph-Fencing-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-MFGraph-Fencing-Token", valueList[0], &XMFGraphFencingToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int64"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-MFGraph-Fencing-Token", Err: err})
+			return
+		}
+
+		params.XMFGraphFencingToken = &XMFGraphFencingToken
+
+	}
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateCommit(w, r, workspaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListLocks operation middleware
+func (siw *ServerInterfaceWrapper) ListLocks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspace_id" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspace_id", r.PathValue("workspace_id"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspace_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListLocksParams
+
+	// ------------- Optional query parameter "path_prefix" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "path_prefix", r.URL.Query(), &params.PathPrefix, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "path_prefix"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "path_prefix", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListLocks(w, r, workspaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AcquireLock operation middleware
+func (siw *ServerInterfaceWrapper) AcquireLock(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspace_id" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspace_id", r.PathValue("workspace_id"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspace_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AcquireLockParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AcquireLock(w, r, workspaceId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2475,6 +3553,113 @@ func (siw *ServerInterfaceWrapper) PutObject(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PutObject(w, r, workspaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateSnapshot operation middleware
+func (siw *ServerInterfaceWrapper) CreateSnapshot(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspace_id" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspace_id", r.PathValue("workspace_id"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspace_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateSnapshotParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	// ------------- Optional header parameter "X-MFGraph-Lock-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-MFGraph-Lock-Id")]; found {
+		var XMFGraphLockId LeaseIdHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-MFGraph-Lock-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-MFGraph-Lock-Id", valueList[0], &XMFGraphLockId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-MFGraph-Lock-Id", Err: err})
+			return
+		}
+
+		params.XMFGraphLockId = &XMFGraphLockId
+
+	}
+
+	// ------------- Optional header parameter "X-MFGraph-Fencing-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-MFGraph-Fencing-Token")]; found {
+		var XMFGraphFencingToken FenceHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-MFGraph-Fencing-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-MFGraph-Fencing-Token", valueList[0], &XMFGraphFencingToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int64"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-MFGraph-Fencing-Token", Err: err})
+			return
+		}
+
+		params.XMFGraphFencingToken = &XMFGraphFencingToken
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateSnapshot(w, r, workspaceId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2768,6 +3953,220 @@ func (siw *ServerInterfaceWrapper) GetWorkspaceUsage(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// ListWorkstreams operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkstreams(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspace_id" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspace_id", r.PathValue("workspace_id"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspace_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWorkstreamsParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWorkstreams(w, r, workspaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateWorkstream operation middleware
+func (siw *ServerInterfaceWrapper) CreateWorkstream(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspace_id" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspace_id", r.PathValue("workspace_id"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspace_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateWorkstreamParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateWorkstream(w, r, workspaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ArchiveWorkstream operation middleware
+func (siw *ServerInterfaceWrapper) ArchiveWorkstream(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workstream_id" -------------
+	var workstreamId WorkstreamId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workstream_id", r.PathValue("workstream_id"), &workstreamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workstream_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ArchiveWorkstreamParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-Id")]; found {
+		var XRequestId RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-Id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-Id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ArchiveWorkstream(w, r, workstreamId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetHealthz operation middleware
 func (siw *ServerInterfaceWrapper) GetHealthz(w http.ResponseWriter, r *http.Request) {
 
@@ -2977,6 +4376,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/workspaces", wrapper.CreateWorkspace)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/workspaces/{workspace_id}", wrapper.GetWorkspace)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/workspaces/{workspace_id}/branches", wrapper.ListBranches)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/workspaces/{workspace_id}/branches", wrapper.CreateBranch)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/workspaces/{workspace_id}/objects", wrapper.PutObject)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/workspaces/{workspace_id}/uploads", wrapper.ListUploads)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/workspaces/{workspace_id}/uploads", wrapper.InitUpload)
@@ -2994,6 +4394,17 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/snapshots/{snapshot_id}/diff", wrapper.GetSnapshotDiff)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/snapshots/{snapshot_id}/restore", wrapper.RestoreSnapshot)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/workspaces/{workspace_id}/usage", wrapper.GetWorkspaceUsage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/workspaces/{workspace_id}/locks", wrapper.ListLocks)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/workspaces/{workspace_id}/locks", wrapper.AcquireLock)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/locks/{lock_id}/renew", wrapper.RenewLock)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/locks/{lock_id}", wrapper.ReleaseLock)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/locks/{lock_id}/break-glass", wrapper.BreakLock)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/locks/{lock_id}/takeover", wrapper.TakeoverLock)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/workspaces/{workspace_id}/branches/{branch_id}", wrapper.DeleteBranch)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/workspaces/{workspace_id}/workstreams", wrapper.ListWorkstreams)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/workspaces/{workspace_id}/workstreams", wrapper.CreateWorkstream)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/workstreams/{workstream_id}/archive", wrapper.ArchiveWorkstream)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/workspaces/{workspace_id}/snapshots", wrapper.CreateSnapshot)
 
 	return m
 }
@@ -3032,6 +4443,707 @@ type UnprocessableEntityJSONResponse Error
 type UnsupportedMediaTypeJSONResponse Error
 
 type UploadTimeoutJSONResponse Error
+
+type ReleaseLockRequestObject struct {
+	LockId LockId `json:"lock_id"`
+	Params ReleaseLockParams
+}
+
+type ReleaseLockResponseObject interface {
+	VisitReleaseLockResponse(w http.ResponseWriter) error
+}
+
+type ReleaseLock204Response struct {
+}
+
+func (response ReleaseLock204Response) VisitReleaseLockResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ReleaseLock400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ReleaseLock400JSONResponse) VisitReleaseLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReleaseLock401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response ReleaseLock401JSONResponse) VisitReleaseLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReleaseLock403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ReleaseLock403JSONResponse) VisitReleaseLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReleaseLock404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ReleaseLock404JSONResponse) VisitReleaseLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReleaseLock409JSONResponse struct{ ConflictJSONResponse }
+
+func (response ReleaseLock409JSONResponse) VisitReleaseLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReleaseLock410JSONResponse struct{ GoneJSONResponse }
+
+func (response ReleaseLock410JSONResponse) VisitReleaseLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReleaseLock429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response ReleaseLock429JSONResponse) VisitReleaseLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReleaseLock503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response ReleaseLock503JSONResponse) VisitReleaseLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReleaseLockdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ReleaseLockdefaultJSONResponse) VisitReleaseLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BreakLockRequestObject struct {
+	LockId LockId `json:"lock_id"`
+	Params BreakLockParams
+	Body   *BreakLockJSONRequestBody
+}
+
+type BreakLockResponseObject interface {
+	VisitBreakLockResponse(w http.ResponseWriter) error
+}
+
+type BreakLock204Response struct {
+}
+
+func (response BreakLock204Response) VisitBreakLockResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type BreakLock400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response BreakLock400JSONResponse) VisitBreakLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BreakLock401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response BreakLock401JSONResponse) VisitBreakLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BreakLock403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response BreakLock403JSONResponse) VisitBreakLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BreakLock404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response BreakLock404JSONResponse) VisitBreakLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BreakLock409JSONResponse struct{ ConflictJSONResponse }
+
+func (response BreakLock409JSONResponse) VisitBreakLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BreakLock410JSONResponse struct{ GoneJSONResponse }
+
+func (response BreakLock410JSONResponse) VisitBreakLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BreakLock413JSONResponse struct{ RequestTooLargeJSONResponse }
+
+func (response BreakLock413JSONResponse) VisitBreakLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BreakLock415JSONResponse struct {
+	UnsupportedMediaTypeJSONResponse
+}
+
+func (response BreakLock415JSONResponse) VisitBreakLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BreakLock429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response BreakLock429JSONResponse) VisitBreakLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BreakLock503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response BreakLock503JSONResponse) VisitBreakLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BreakLockdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response BreakLockdefaultJSONResponse) VisitBreakLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewLockRequestObject struct {
+	LockId LockId `json:"lock_id"`
+	Params RenewLockParams
+	Body   *RenewLockJSONRequestBody
+}
+
+type RenewLockResponseObject interface {
+	VisitRenewLockResponse(w http.ResponseWriter) error
+}
+
+type RenewLock200JSONResponse LeaseCredential
+
+func (response RenewLock200JSONResponse) VisitRenewLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewLock400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response RenewLock400JSONResponse) VisitRenewLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewLock401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response RenewLock401JSONResponse) VisitRenewLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewLock403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RenewLock403JSONResponse) VisitRenewLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewLock404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response RenewLock404JSONResponse) VisitRenewLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewLock409JSONResponse struct{ ConflictJSONResponse }
+
+func (response RenewLock409JSONResponse) VisitRenewLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewLock410JSONResponse struct{ GoneJSONResponse }
+
+func (response RenewLock410JSONResponse) VisitRenewLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewLock413JSONResponse struct{ RequestTooLargeJSONResponse }
+
+func (response RenewLock413JSONResponse) VisitRenewLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewLock415JSONResponse struct {
+	UnsupportedMediaTypeJSONResponse
+}
+
+func (response RenewLock415JSONResponse) VisitRenewLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewLock429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response RenewLock429JSONResponse) VisitRenewLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewLock503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response RenewLock503JSONResponse) VisitRenewLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewLockdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response RenewLockdefaultJSONResponse) VisitRenewLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TakeoverLockRequestObject struct {
+	LockId LockId `json:"lock_id"`
+	Params TakeoverLockParams
+	Body   *TakeoverLockJSONRequestBody
+}
+
+type TakeoverLockResponseObject interface {
+	VisitTakeoverLockResponse(w http.ResponseWriter) error
+}
+
+type TakeoverLock200JSONResponse LeaseCredential
+
+func (response TakeoverLock200JSONResponse) VisitTakeoverLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TakeoverLock400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response TakeoverLock400JSONResponse) VisitTakeoverLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TakeoverLock401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response TakeoverLock401JSONResponse) VisitTakeoverLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TakeoverLock403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response TakeoverLock403JSONResponse) VisitTakeoverLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TakeoverLock404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response TakeoverLock404JSONResponse) VisitTakeoverLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TakeoverLock409JSONResponse struct{ ConflictJSONResponse }
+
+func (response TakeoverLock409JSONResponse) VisitTakeoverLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TakeoverLock410JSONResponse struct{ GoneJSONResponse }
+
+func (response TakeoverLock410JSONResponse) VisitTakeoverLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TakeoverLock413JSONResponse struct{ RequestTooLargeJSONResponse }
+
+func (response TakeoverLock413JSONResponse) VisitTakeoverLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TakeoverLock415JSONResponse struct {
+	UnsupportedMediaTypeJSONResponse
+}
+
+func (response TakeoverLock415JSONResponse) VisitTakeoverLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TakeoverLock429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response TakeoverLock429JSONResponse) VisitTakeoverLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TakeoverLock503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response TakeoverLock503JSONResponse) VisitTakeoverLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TakeoverLockdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response TakeoverLockdefaultJSONResponse) VisitTakeoverLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type UploadObjectRequestObject struct {
 	WorkspaceId WorkspaceId `json:"workspace_id"`
@@ -3863,6 +5975,20 @@ func (response RestoreSnapshot409JSONResponse) VisitRestoreSnapshotResponse(w ht
 	return err
 }
 
+type RestoreSnapshot410JSONResponse struct{ GoneJSONResponse }
+
+func (response RestoreSnapshot410JSONResponse) VisitRestoreSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RestoreSnapshot413JSONResponse struct{ RequestTooLargeJSONResponse }
 
 func (response RestoreSnapshot413JSONResponse) VisitRestoreSnapshotResponse(w http.ResponseWriter) error {
@@ -3905,6 +6031,37 @@ func (response RestoreSnapshot422JSONResponse) VisitRestoreSnapshotResponse(w ht
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreSnapshot429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response RestoreSnapshot429JSONResponse) VisitRestoreSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreSnapshot503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response RestoreSnapshot503JSONResponse) VisitRestoreSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -5158,6 +7315,330 @@ func (response ListBranchesdefaultJSONResponse) VisitListBranchesResponse(w http
 	return err
 }
 
+type CreateBranchRequestObject struct {
+	WorkspaceId WorkspaceId `json:"workspace_id"`
+	Params      CreateBranchParams
+	Body        *CreateBranchJSONRequestBody
+}
+
+type CreateBranchResponseObject interface {
+	VisitCreateBranchResponse(w http.ResponseWriter) error
+}
+
+type CreateBranch201JSONResponse Branch
+
+func (response CreateBranch201JSONResponse) VisitCreateBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBranch400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CreateBranch400JSONResponse) VisitCreateBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBranch401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response CreateBranch401JSONResponse) VisitCreateBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBranch403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateBranch403JSONResponse) VisitCreateBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBranch404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response CreateBranch404JSONResponse) VisitCreateBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBranch409JSONResponse struct{ ConflictJSONResponse }
+
+func (response CreateBranch409JSONResponse) VisitCreateBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBranch413JSONResponse struct{ RequestTooLargeJSONResponse }
+
+func (response CreateBranch413JSONResponse) VisitCreateBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBranch415JSONResponse struct {
+	UnsupportedMediaTypeJSONResponse
+}
+
+func (response CreateBranch415JSONResponse) VisitCreateBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBranch422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response CreateBranch422JSONResponse) VisitCreateBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBranch429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response CreateBranch429JSONResponse) VisitCreateBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBranch503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response CreateBranch503JSONResponse) VisitCreateBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBranchdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateBranchdefaultJSONResponse) VisitCreateBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBranchRequestObject struct {
+	WorkspaceId WorkspaceId `json:"workspace_id"`
+	BranchId    BranchId    `json:"branch_id"`
+	Params      DeleteBranchParams
+}
+
+type DeleteBranchResponseObject interface {
+	VisitDeleteBranchResponse(w http.ResponseWriter) error
+}
+
+type DeleteBranch204Response struct {
+}
+
+func (response DeleteBranch204Response) VisitDeleteBranchResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteBranch400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response DeleteBranch400JSONResponse) VisitDeleteBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBranch401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response DeleteBranch401JSONResponse) VisitDeleteBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBranch403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeleteBranch403JSONResponse) VisitDeleteBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBranch404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response DeleteBranch404JSONResponse) VisitDeleteBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBranch409JSONResponse struct{ ConflictJSONResponse }
+
+func (response DeleteBranch409JSONResponse) VisitDeleteBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBranch429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response DeleteBranch429JSONResponse) VisitDeleteBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBranch503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response DeleteBranch503JSONResponse) VisitDeleteBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBranchdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteBranchdefaultJSONResponse) VisitDeleteBranchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateCommitRequestObject struct {
 	WorkspaceId WorkspaceId `json:"workspace_id"`
 	Params      CreateCommitParams
@@ -5312,12 +7793,374 @@ func (response CreateCommit422JSONResponse) VisitCreateCommitResponse(w http.Res
 	return err
 }
 
+type CreateCommit429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response CreateCommit429JSONResponse) VisitCreateCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateCommit503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response CreateCommit503JSONResponse) VisitCreateCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateCommitdefaultJSONResponse struct {
 	Body       Error
 	StatusCode int
 }
 
 func (response CreateCommitdefaultJSONResponse) VisitCreateCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLocksRequestObject struct {
+	WorkspaceId WorkspaceId `json:"workspace_id"`
+	Params      ListLocksParams
+}
+
+type ListLocksResponseObject interface {
+	VisitListLocksResponse(w http.ResponseWriter) error
+}
+
+type ListLocks200JSONResponse LeaseList
+
+func (response ListLocks200JSONResponse) VisitListLocksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLocks400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ListLocks400JSONResponse) VisitListLocksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLocks401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response ListLocks401JSONResponse) VisitListLocksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLocks403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListLocks403JSONResponse) VisitListLocksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLocks404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ListLocks404JSONResponse) VisitListLocksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLocks422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response ListLocks422JSONResponse) VisitListLocksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLocks429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response ListLocks429JSONResponse) VisitListLocksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLocks503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response ListLocks503JSONResponse) VisitListLocksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLocksdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListLocksdefaultJSONResponse) VisitListLocksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcquireLockRequestObject struct {
+	WorkspaceId WorkspaceId `json:"workspace_id"`
+	Params      AcquireLockParams
+	Body        *AcquireLockJSONRequestBody
+}
+
+type AcquireLockResponseObject interface {
+	VisitAcquireLockResponse(w http.ResponseWriter) error
+}
+
+type AcquireLock201JSONResponse LeaseCredential
+
+func (response AcquireLock201JSONResponse) VisitAcquireLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcquireLock400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response AcquireLock400JSONResponse) VisitAcquireLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcquireLock401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response AcquireLock401JSONResponse) VisitAcquireLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcquireLock403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response AcquireLock403JSONResponse) VisitAcquireLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcquireLock404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response AcquireLock404JSONResponse) VisitAcquireLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcquireLock409JSONResponse struct{ ConflictJSONResponse }
+
+func (response AcquireLock409JSONResponse) VisitAcquireLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcquireLock413JSONResponse struct{ RequestTooLargeJSONResponse }
+
+func (response AcquireLock413JSONResponse) VisitAcquireLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcquireLock415JSONResponse struct {
+	UnsupportedMediaTypeJSONResponse
+}
+
+func (response AcquireLock415JSONResponse) VisitAcquireLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcquireLock422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response AcquireLock422JSONResponse) VisitAcquireLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcquireLock429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response AcquireLock429JSONResponse) VisitAcquireLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcquireLock503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response AcquireLock503JSONResponse) VisitAcquireLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcquireLockdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response AcquireLockdefaultJSONResponse) VisitAcquireLockResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -5488,6 +8331,208 @@ type PutObjectdefaultJSONResponse struct {
 }
 
 func (response PutObjectdefaultJSONResponse) VisitPutObjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSnapshotRequestObject struct {
+	WorkspaceId WorkspaceId `json:"workspace_id"`
+	Params      CreateSnapshotParams
+	Body        *CreateSnapshotJSONRequestBody
+}
+
+type CreateSnapshotResponseObject interface {
+	VisitCreateSnapshotResponse(w http.ResponseWriter) error
+}
+
+type CreateSnapshot201JSONResponse Snapshot
+
+func (response CreateSnapshot201JSONResponse) VisitCreateSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSnapshot400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CreateSnapshot400JSONResponse) VisitCreateSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSnapshot401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response CreateSnapshot401JSONResponse) VisitCreateSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSnapshot403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateSnapshot403JSONResponse) VisitCreateSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSnapshot404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response CreateSnapshot404JSONResponse) VisitCreateSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSnapshot409JSONResponse struct{ ConflictJSONResponse }
+
+func (response CreateSnapshot409JSONResponse) VisitCreateSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSnapshot410JSONResponse struct{ GoneJSONResponse }
+
+func (response CreateSnapshot410JSONResponse) VisitCreateSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSnapshot413JSONResponse struct{ RequestTooLargeJSONResponse }
+
+func (response CreateSnapshot413JSONResponse) VisitCreateSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSnapshot415JSONResponse struct {
+	UnsupportedMediaTypeJSONResponse
+}
+
+func (response CreateSnapshot415JSONResponse) VisitCreateSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSnapshot422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response CreateSnapshot422JSONResponse) VisitCreateSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSnapshot429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response CreateSnapshot429JSONResponse) VisitCreateSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSnapshot503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response CreateSnapshot503JSONResponse) VisitCreateSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSnapshotdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateSnapshotdefaultJSONResponse) VisitCreateSnapshotResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -5986,6 +9031,440 @@ func (response GetWorkspaceUsagedefaultJSONResponse) VisitGetWorkspaceUsageRespo
 	return err
 }
 
+type ListWorkstreamsRequestObject struct {
+	WorkspaceId WorkspaceId `json:"workspace_id"`
+	Params      ListWorkstreamsParams
+}
+
+type ListWorkstreamsResponseObject interface {
+	VisitListWorkstreamsResponse(w http.ResponseWriter) error
+}
+
+type ListWorkstreams200JSONResponse WorkstreamList
+
+func (response ListWorkstreams200JSONResponse) VisitListWorkstreamsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkstreams400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ListWorkstreams400JSONResponse) VisitListWorkstreamsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkstreams401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response ListWorkstreams401JSONResponse) VisitListWorkstreamsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkstreams403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListWorkstreams403JSONResponse) VisitListWorkstreamsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkstreams404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ListWorkstreams404JSONResponse) VisitListWorkstreamsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkstreams429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response ListWorkstreams429JSONResponse) VisitListWorkstreamsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkstreams503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response ListWorkstreams503JSONResponse) VisitListWorkstreamsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkstreamsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListWorkstreamsdefaultJSONResponse) VisitListWorkstreamsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkstreamRequestObject struct {
+	WorkspaceId WorkspaceId `json:"workspace_id"`
+	Params      CreateWorkstreamParams
+	Body        *CreateWorkstreamJSONRequestBody
+}
+
+type CreateWorkstreamResponseObject interface {
+	VisitCreateWorkstreamResponse(w http.ResponseWriter) error
+}
+
+type CreateWorkstream201JSONResponse WorkstreamCreated
+
+func (response CreateWorkstream201JSONResponse) VisitCreateWorkstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkstream400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CreateWorkstream400JSONResponse) VisitCreateWorkstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkstream401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response CreateWorkstream401JSONResponse) VisitCreateWorkstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkstream403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateWorkstream403JSONResponse) VisitCreateWorkstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkstream404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response CreateWorkstream404JSONResponse) VisitCreateWorkstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkstream409JSONResponse struct{ ConflictJSONResponse }
+
+func (response CreateWorkstream409JSONResponse) VisitCreateWorkstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkstream413JSONResponse struct{ RequestTooLargeJSONResponse }
+
+func (response CreateWorkstream413JSONResponse) VisitCreateWorkstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkstream415JSONResponse struct {
+	UnsupportedMediaTypeJSONResponse
+}
+
+func (response CreateWorkstream415JSONResponse) VisitCreateWorkstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkstream429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response CreateWorkstream429JSONResponse) VisitCreateWorkstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkstream503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response CreateWorkstream503JSONResponse) VisitCreateWorkstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkstreamdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateWorkstreamdefaultJSONResponse) VisitCreateWorkstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveWorkstreamRequestObject struct {
+	WorkstreamId WorkstreamId `json:"workstream_id"`
+	Params       ArchiveWorkstreamParams
+}
+
+type ArchiveWorkstreamResponseObject interface {
+	VisitArchiveWorkstreamResponse(w http.ResponseWriter) error
+}
+
+type ArchiveWorkstream204Response struct {
+}
+
+func (response ArchiveWorkstream204Response) VisitArchiveWorkstreamResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ArchiveWorkstream400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ArchiveWorkstream400JSONResponse) VisitArchiveWorkstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveWorkstream401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response ArchiveWorkstream401JSONResponse) VisitArchiveWorkstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveWorkstream403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ArchiveWorkstream403JSONResponse) VisitArchiveWorkstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveWorkstream404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ArchiveWorkstream404JSONResponse) VisitArchiveWorkstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveWorkstream409JSONResponse struct{ ConflictJSONResponse }
+
+func (response ArchiveWorkstream409JSONResponse) VisitArchiveWorkstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveWorkstream429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response ArchiveWorkstream429JSONResponse) VisitArchiveWorkstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveWorkstream503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response ArchiveWorkstream503JSONResponse) VisitArchiveWorkstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveWorkstreamdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ArchiveWorkstreamdefaultJSONResponse) VisitArchiveWorkstreamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetHealthzRequestObject struct {
 	Params GetHealthzParams
 }
@@ -6080,6 +9559,18 @@ func (response GetReadyzdefaultJSONResponse) VisitGetReadyzResponse(w http.Respo
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// ReleaseLock Release a lease
+	// (DELETE /api/v1/locks/{lock_id})
+	ReleaseLock(ctx context.Context, request ReleaseLockRequestObject) (ReleaseLockResponseObject, error)
+	// BreakLock Force release with an audit reason
+	// (POST /api/v1/locks/{lock_id}/break-glass)
+	BreakLock(ctx context.Context, request BreakLockRequestObject) (BreakLockResponseObject, error)
+	// RenewLock Renew an existing lease
+	// (POST /api/v1/locks/{lock_id}/renew)
+	RenewLock(ctx context.Context, request RenewLockRequestObject) (RenewLockResponseObject, error)
+	// TakeoverLock Replace a lease and invalidate the old credential
+	// (POST /api/v1/locks/{lock_id}/takeover)
+	TakeoverLock(ctx context.Context, request TakeoverLockRequestObject) (TakeoverLockResponseObject, error)
 	// UploadObject Upload a whole file into the workspace staging area (upload path)
 	// (PUT /api/v1/objects/{workspace_id})
 	UploadObject(ctx context.Context, request UploadObjectRequestObject) (UploadObjectResponseObject, error)
@@ -6128,12 +9619,27 @@ type StrictServerInterface interface {
 	// ListBranches List the branches of a workspace
 	// (GET /api/v1/workspaces/{workspace_id}/branches)
 	ListBranches(ctx context.Context, request ListBranchesRequestObject) (ListBranchesResponseObject, error)
-	// CreateCommit Commit changes to a branch (the only way to create a snapshot)
+	// CreateBranch Create a branch from a workspace snapshot
+	// (POST /api/v1/workspaces/{workspace_id}/branches)
+	CreateBranch(ctx context.Context, request CreateBranchRequestObject) (CreateBranchResponseObject, error)
+	// DeleteBranch Archive a non-main branch
+	// (DELETE /api/v1/workspaces/{workspace_id}/branches/{branch_id})
+	DeleteBranch(ctx context.Context, request DeleteBranchRequestObject) (DeleteBranchResponseObject, error)
+	// CreateCommit Commit file changes and advance a branch
 	// (POST /api/v1/workspaces/{workspace_id}/commits)
 	CreateCommit(ctx context.Context, request CreateCommitRequestObject) (CreateCommitResponseObject, error)
+	// ListLocks List active leases without credentials
+	// (GET /api/v1/workspaces/{workspace_id}/locks)
+	ListLocks(ctx context.Context, request ListLocksRequestObject) (ListLocksResponseObject, error)
+	// AcquireLock Acquire a workspace lease
+	// (POST /api/v1/workspaces/{workspace_id}/locks)
+	AcquireLock(ctx context.Context, request AcquireLockRequestObject) (AcquireLockResponseObject, error)
 	// PutObject Upload a whole file into the workspace staging area
 	// (PUT /api/v1/workspaces/{workspace_id}/objects)
 	PutObject(ctx context.Context, request PutObjectRequestObject) (PutObjectResponseObject, error)
+	// CreateSnapshot Import a verified root manifest or checkpoint a branch
+	// (POST /api/v1/workspaces/{workspace_id}/snapshots)
+	CreateSnapshot(ctx context.Context, request CreateSnapshotRequestObject) (CreateSnapshotResponseObject, error)
 	// GetTimeline List snapshots, newest first
 	// (GET /api/v1/workspaces/{workspace_id}/timeline)
 	GetTimeline(ctx context.Context, request GetTimelineRequestObject) (GetTimelineResponseObject, error)
@@ -6146,6 +9652,15 @@ type StrictServerInterface interface {
 	// GetWorkspaceUsage Read storage usage and the current workspace limit
 	// (GET /api/v1/workspaces/{workspace_id}/usage)
 	GetWorkspaceUsage(ctx context.Context, request GetWorkspaceUsageRequestObject) (GetWorkspaceUsageResponseObject, error)
+	// ListWorkstreams List workspace workstreams
+	// (GET /api/v1/workspaces/{workspace_id}/workstreams)
+	ListWorkstreams(ctx context.Context, request ListWorkstreamsRequestObject) (ListWorkstreamsResponseObject, error)
+	// CreateWorkstream Create a workstream and its default branch
+	// (POST /api/v1/workspaces/{workspace_id}/workstreams)
+	CreateWorkstream(ctx context.Context, request CreateWorkstreamRequestObject) (CreateWorkstreamResponseObject, error)
+	// ArchiveWorkstream Archive a workstream and all its branches
+	// (POST /api/v1/workstreams/{workstream_id}/archive)
+	ArchiveWorkstream(ctx context.Context, request ArchiveWorkstreamRequestObject) (ArchiveWorkstreamResponseObject, error)
 	// GetHealthz Liveness probe
 	// (GET /healthz)
 	GetHealthz(ctx context.Context, request GetHealthzRequestObject) (GetHealthzResponseObject, error)
@@ -6191,6 +9706,135 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// ReleaseLock operation middleware
+func (sh *strictHandler) ReleaseLock(w http.ResponseWriter, r *http.Request, lockId LockId, params ReleaseLockParams) {
+	var request ReleaseLockRequestObject
+
+	request.LockId = lockId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ReleaseLock(ctx, request.(ReleaseLockRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReleaseLock")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReleaseLockResponseObject); ok {
+		if err := validResponse.VisitReleaseLockResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// BreakLock operation middleware
+func (sh *strictHandler) BreakLock(w http.ResponseWriter, r *http.Request, lockId LockId, params BreakLockParams) {
+	var request BreakLockRequestObject
+
+	request.LockId = lockId
+	request.Params = params
+
+	var body BreakLockJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.BreakLock(ctx, request.(BreakLockRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "BreakLock")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(BreakLockResponseObject); ok {
+		if err := validResponse.VisitBreakLockResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RenewLock operation middleware
+func (sh *strictHandler) RenewLock(w http.ResponseWriter, r *http.Request, lockId LockId, params RenewLockParams) {
+	var request RenewLockRequestObject
+
+	request.LockId = lockId
+	request.Params = params
+
+	var body RenewLockJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RenewLock(ctx, request.(RenewLockRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RenewLock")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RenewLockResponseObject); ok {
+		if err := validResponse.VisitRenewLockResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// TakeoverLock operation middleware
+func (sh *strictHandler) TakeoverLock(w http.ResponseWriter, r *http.Request, lockId LockId, params TakeoverLockParams) {
+	var request TakeoverLockRequestObject
+
+	request.LockId = lockId
+	request.Params = params
+
+	var body TakeoverLockJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.TakeoverLock(ctx, request.(TakeoverLockRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "TakeoverLock")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(TakeoverLockResponseObject); ok {
+		if err := validResponse.VisitTakeoverLockResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // UploadObject operation middleware
@@ -6662,6 +10306,68 @@ func (sh *strictHandler) ListBranches(w http.ResponseWriter, r *http.Request, wo
 	}
 }
 
+// CreateBranch operation middleware
+func (sh *strictHandler) CreateBranch(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params CreateBranchParams) {
+	var request CreateBranchRequestObject
+
+	request.WorkspaceId = workspaceId
+	request.Params = params
+
+	var body CreateBranchJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateBranch(ctx, request.(CreateBranchRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateBranch")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateBranchResponseObject); ok {
+		if err := validResponse.VisitCreateBranchResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteBranch operation middleware
+func (sh *strictHandler) DeleteBranch(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, branchId BranchId, params DeleteBranchParams) {
+	var request DeleteBranchRequestObject
+
+	request.WorkspaceId = workspaceId
+	request.BranchId = branchId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteBranch(ctx, request.(DeleteBranchRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteBranch")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteBranchResponseObject); ok {
+		if err := validResponse.VisitDeleteBranchResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // CreateCommit operation middleware
 func (sh *strictHandler) CreateCommit(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params CreateCommitParams) {
 	var request CreateCommitRequestObject
@@ -6696,6 +10402,67 @@ func (sh *strictHandler) CreateCommit(w http.ResponseWriter, r *http.Request, wo
 	}
 }
 
+// ListLocks operation middleware
+func (sh *strictHandler) ListLocks(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params ListLocksParams) {
+	var request ListLocksRequestObject
+
+	request.WorkspaceId = workspaceId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListLocks(ctx, request.(ListLocksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListLocks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListLocksResponseObject); ok {
+		if err := validResponse.VisitListLocksResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AcquireLock operation middleware
+func (sh *strictHandler) AcquireLock(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params AcquireLockParams) {
+	var request AcquireLockRequestObject
+
+	request.WorkspaceId = workspaceId
+	request.Params = params
+
+	var body AcquireLockJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AcquireLock(ctx, request.(AcquireLockRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AcquireLock")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AcquireLockResponseObject); ok {
+		if err := validResponse.VisitAcquireLockResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // PutObject operation middleware
 func (sh *strictHandler) PutObject(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params PutObjectParams) {
 	var request PutObjectRequestObject
@@ -6718,6 +10485,40 @@ func (sh *strictHandler) PutObject(w http.ResponseWriter, r *http.Request, works
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutObjectResponseObject); ok {
 		if err := validResponse.VisitPutObjectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateSnapshot operation middleware
+func (sh *strictHandler) CreateSnapshot(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params CreateSnapshotParams) {
+	var request CreateSnapshotRequestObject
+
+	request.WorkspaceId = workspaceId
+	request.Params = params
+
+	var body CreateSnapshotJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateSnapshot(ctx, request.(CreateSnapshotRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateSnapshot")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateSnapshotResponseObject); ok {
+		if err := validResponse.VisitCreateSnapshotResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -6833,6 +10634,94 @@ func (sh *strictHandler) GetWorkspaceUsage(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetWorkspaceUsageResponseObject); ok {
 		if err := validResponse.VisitGetWorkspaceUsageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListWorkstreams operation middleware
+func (sh *strictHandler) ListWorkstreams(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params ListWorkstreamsParams) {
+	var request ListWorkstreamsRequestObject
+
+	request.WorkspaceId = workspaceId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListWorkstreams(ctx, request.(ListWorkstreamsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListWorkstreams")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListWorkstreamsResponseObject); ok {
+		if err := validResponse.VisitListWorkstreamsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateWorkstream operation middleware
+func (sh *strictHandler) CreateWorkstream(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params CreateWorkstreamParams) {
+	var request CreateWorkstreamRequestObject
+
+	request.WorkspaceId = workspaceId
+	request.Params = params
+
+	var body CreateWorkstreamJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateWorkstream(ctx, request.(CreateWorkstreamRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateWorkstream")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateWorkstreamResponseObject); ok {
+		if err := validResponse.VisitCreateWorkstreamResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ArchiveWorkstream operation middleware
+func (sh *strictHandler) ArchiveWorkstream(w http.ResponseWriter, r *http.Request, workstreamId WorkstreamId, params ArchiveWorkstreamParams) {
+	var request ArchiveWorkstreamRequestObject
+
+	request.WorkstreamId = workstreamId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ArchiveWorkstream(ctx, request.(ArchiveWorkstreamRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ArchiveWorkstream")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ArchiveWorkstreamResponseObject); ok {
+		if err := validResponse.VisitArchiveWorkstreamResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

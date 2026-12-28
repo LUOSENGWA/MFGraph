@@ -17,6 +17,11 @@ var (
 	ErrForbidden = errors.New("forbidden")
 )
 
+type LockProof struct {
+	ID    string
+	Token int64
+}
+
 // Principal is an authenticated identity: a human, an agent, a service or a
 // team are all principals and are treated alike.
 //
@@ -28,6 +33,7 @@ var (
 // (internal/actorref), stored as given and compared byte for byte; it is
 // what *_ref columns record and what authorization decides on.
 type Principal struct {
+	Proof  LockProof
 	Grants Grant
 	Quota  Quota
 	Ref    string // actor reference (required)

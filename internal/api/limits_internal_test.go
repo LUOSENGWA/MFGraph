@@ -44,11 +44,12 @@ func TestUploadProgressSharesTheVerificationBudget(t *testing.T) {
 func TestTreeCapacityLeavesHealthAndUploadsAvailable(t *testing.T) {
 	call, release := holdRequest(t, "GET "+apiBase+"/snapshots/{snapshot_id}/tree")
 	tree := call("/other", "POST "+apiBase+"/workspaces/{workspace_id}/commits")
+	snapshot := call("/snapshot", "POST "+apiBase+"/workspaces/{workspace_id}/snapshots")
 	upload := call("/upload", "PUT "+apiBase+"/objects/{workspace_id}")
 	ready := call("/readyz", "GET /readyz")
 	release()
-	if tree != 429 || upload != 204 || ready != 204 {
-		t.Fatalf("concurrent tree=%d upload=%d ready=%d", tree, upload, ready)
+	if tree != 429 || snapshot != 429 || upload != 204 || ready != 204 {
+		t.Fatalf("concurrent tree=%d snapshot=%d upload=%d ready=%d", tree, snapshot, upload, ready)
 	}
 	if got := call("/again", "GET "+apiBase+"/snapshots/{snapshot_id}/diff"); got != 204 {
 		t.Fatalf("slot was not released: %d", got)

@@ -15,9 +15,26 @@ func receipt(u ports.Upload) UploadReceipt {
 	return UploadReceipt{ID: u.ID, Path: u.Path, Size: u.Size, Hash: "sha256:" + u.Result}
 }
 
+// Reject conflicts before freezing a repairable upload. Assembly runs outside
+// this transaction, so the final settlement must check again under the fence.
+// Completed receipts can be replayed without changing any protected state.
+func (s *Service) checkCompletion(ctx context.Context, tx ports.Tx, p ports.Principal, ws ports.Workspace, u ports.Upload) error {
+	guard, err := s.guardWrite(ctx, tx, p, ws)
+	if err != nil {
+		return err
+	}
+	if err := guard.check(u.Path); err != nil {
+		return err
+	}
+	if u.Expires <= s.nowUs() {
+		return uploadExpired()
+	}
+	return nil
+}
+
 // Freeze an ordered manifest and its exact part versions. Retrying a
 // crash uses this durable set even after a signed URL has been reused.
-func (s *Service) freezeUpload(ctx context.Context, ws ports.Workspace, u ports.Upload, want []ports.Part, digest string) (ports.Upload, error) {
+func (s *Service) freezeUpload(ctx context.Context, p ports.Principal, ws ports.Workspace, u ports.Upload, want []ports.Part, digest string) (ports.Upload, error) {
 	var present []ports.Part
 	var listErr error
 	if !u.Terminal() && u.Status != ports.UploadCompleting {
@@ -44,7 +61,10 @@ func (s *Service) freezeUpload(ctx context.Context, ws ports.Workspace, u ports.
 			if u.Manifest != digest {
 				return uploadConflict("a different completion manifest was already accepted")
 			}
-			return nil
+			if u.Status == ports.UploadCompleted {
+				return nil
+			}
+			return s.checkCompletion(ctx, tx, p, ws, u)
 		}
 		if err := s.activeUpload(u); err != nil {
 			return err
@@ -71,6 +91,9 @@ func (s *Service) freezeUpload(ctx context.Context, ws ports.Workspace, u ports.
 					return uploadConflict("part version changed")
 				}
 			}
+		}
+		if err := s.checkCompletion(ctx, tx, p, ws, u); err != nil {
+			return err
 		}
 		u.Status, u.Manifest = ports.UploadCompleting, digest
 		return s.d.Store.UpdateUpload(ctx, tx, u)
@@ -174,7 +197,7 @@ func (s *Service) CompleteUpload(ctx context.Context, p ports.Principal, id stri
 		return zero, err
 	}
 	return idempotent(ctx, s, p, "POST /uploads/{upload_id}/complete", key, struct{ ID, Manifest string }{id, digest}, func(ctx context.Context, complete completer) (UploadReceipt, error) {
-		frozen, err := s.freezeUpload(ctx, ws, u, want, digest)
+		frozen, err := s.freezeUpload(ctx, p, ws, u, want, digest)
 		if err != nil {
 			return zero, err
 		}
@@ -214,8 +237,8 @@ func (s *Service) CompleteUpload(ctx context.Context, p ports.Principal, id stri
 				switch v.Status {
 				case ports.UploadCompleted:
 				case ports.UploadCompleting:
-					if v.Expires <= s.nowUs() {
-						return uploadExpired()
+					if err = s.checkCompletion(ctx, tx, p, ws, v); err != nil {
+						return err
 					}
 					if _, _, err = s.recordUpload(ctx, tx, ws.ID, h, v.Size, v.Chunking, es, v.Size, p.Quota); err != nil {
 						return err

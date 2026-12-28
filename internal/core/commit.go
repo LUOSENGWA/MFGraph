@@ -179,6 +179,9 @@ func (s *Service) Commit(ctx context.Context, p ports.Principal, workspaceID str
 		Request     CommitRequest `json:"request"`
 	}{workspaceID, req}
 	return idempotent(ctx, s, p, RouteCommit, idemKey, hashed, func(ctx context.Context, complete completer) (CommitResult, error) {
+		if branch.Status != ports.StatusActive {
+			return CommitResult{}, newError(CodeConflict, "archived branch", nil)
+		}
 		if branch.Generation != req.ExpectedGeneration {
 			return CommitResult{}, generationConflict(branch.Generation)
 		}
@@ -212,7 +215,12 @@ func (s *Service) Commit(ctx context.Context, p ports.Principal, workspaceID str
 			}
 			return CommitResult{}, mapErr(err, "pack")
 		}
+		paths := make([]string, len(changes))
+		for i, c := range changes {
+			paths[i] = c.Path
+		}
 		return s.record(ctx, p, ws, branch, head, record{
+			paths: paths,
 			packs: packs,
 			root:  res.Root, delta: res.Delta, trigger: ports.TriggerManual, message: req.Message,
 			live: hashes, event: ports.EventCommitCreated,
@@ -313,6 +321,7 @@ func (s *Service) putNodes(ctx context.Context, ws ports.Workspace, nodes map[co
 
 // record is a new snapshot to record.
 type record struct {
+	paths        []string
 	root         contenthash.Hash
 	delta        tree.Stats
 	counts       *tree.Stats // the new counts, when not base + delta
@@ -349,41 +358,29 @@ func (s *Service) record(ctx context.Context, p ports.Principal, ws ports.Worksp
 	if files < 0 || bytes < 0 {
 		return CommitResult{}, fmt.Errorf("core: snapshot counts %d files, %d bytes", files, bytes)
 	}
-	snap := ports.Snapshot{ID: s.d.IDs.NewID(), WorkspaceID: ws.ID, ProjectID: ws.ProjectID, BranchID: branch.ID,
-		RefName: branch.RefName, AuthorRef: p.Ref, AuthorPrincipalUID: p.PrincipalUID, AuthorType: p.ActorType,
-		OnBehalfOfRef: p.OnBehalfOfRef, OnBehalfOfType: p.OnBehalfOfType, Message: r.message,
-		TriggerKind: r.trigger, RootTreeHash: r.root, TreeFormatVersion: tree.FormatVersion, ParentIDs: parents,
-		EntryCount: files, TotalBytes: bytes, CreatedAtUs: now}
+	snap := s.newSnapshot(p, ws, branch, now, r.trigger, r.message, r.root, tree.Stats{Files: files, Bytes: bytes}, parents)
 	result := CommitResult{SnapshotID: snap.ID, BranchID: branch.ID, RefName: branch.RefName, Generation: branch.Generation + 1,
 		RootTreeHash: r.root.String(), ParentIDs: parents, RestoredFrom: r.restoredFrom, CreatedAtUs: now}
-	commit := commitData{WorkspaceID: ws.ID, SnapshotID: snap.ID, BranchID: branch.ID, RefName: branch.RefName,
-		RootTreeHash: r.root.String(), ParentIDs: parents, TriggerKind: r.trigger, EntryCount: files, TotalBytes: bytes}
-	if p.OnBehalfOfRef != "" {
-		a := actorOf(p.OnBehalfOfRef, p.OnBehalfOfType)
-		commit.OnBehalfOf = &a
-	}
-	var data any = commit
-	if r.event == ports.EventSnapshotRestored {
-		data = restoreData{commitData: commit, RestoredFrom: r.restoredFrom}
-	}
-	var prevHead *string
-	if branch.HeadSnapshotID != "" {
-		prevHead = &branch.HeadSnapshotID
-	}
 	reason := ReasonCommit
 	if r.event == ports.EventSnapshotRestored {
 		reason = ReasonRestore
 	}
-	evs, err := s.events(p, ws.ProjectID, now,
-		eventSpec{kind: r.event, workspaceID: ws.ID, key: snap.ID, version: 1, data: data},
-		eventSpec{kind: ports.EventBranchUpdated, workspaceID: ws.ID, key: branch.ID, version: branch.Generation + 1,
-			data: branchUpdatedData{WorkspaceID: ws.ID, BranchID: branch.ID, RefName: branch.RefName, HeadSnapshotID: snap.ID,
-				PreviousHeadSnapshotID: prevHead, Generation: branch.Generation + 1, Reason: reason}})
+	evs, err := s.events(p, ws.ProjectID, now, snapshotSpec(snap, r.event, r.restoredFrom), headEvent(branch, snap.ID, reason))
 	if err != nil {
 		return CommitResult{}, err
 	}
 	errCAS := errors.New("generation changed")
-	err = s.d.Store.WithTx(ctx, func(ctx context.Context, tx ports.Tx) error {
+	err = s.withSnapshotWrite(ctx, p, ws, r.paths, head.root, r.root, func(ctx context.Context, tx ports.Tx) error {
+		current, err := s.d.Store.GetBranch(ctx, tx, branch.ID)
+		if err != nil {
+			return err
+		}
+		if current.Status != ports.StatusActive {
+			return newError(CodeConflict, "archived branch", nil)
+		}
+		if current.HeadSnapshotID != branch.HeadSnapshotID || current.Generation != branch.Generation {
+			return errCAS
+		}
 		ok, err := s.d.Store.UpdateBranchHead(ctx, tx, branch.ID, ws.ID, branch.Generation, snap.ID, now)
 		if err != nil {
 			return err
@@ -400,7 +397,7 @@ func (s *Service) record(ctx context.Context, p ports.Principal, ws ports.Worksp
 			}
 		}
 		if len(r.live) > 0 {
-			if err := s.d.Store.MarkBlobsLive(ctx, tx, ws.ID, r.live); err != nil {
+			if err := s.publishBlobs(ctx, tx, ws.ID, r.live); err != nil {
 				return err
 			}
 		}
@@ -481,6 +478,9 @@ func (s *Service) Restore(ctx context.Context, p ports.Principal, snapshotID str
 		Request    RestoreRequest `json:"request"`
 	}{snapshotID, req}
 	return idempotent(ctx, s, p, RouteRestore, idemKey, hashed, func(ctx context.Context, complete completer) (CommitResult, error) {
+		if branch.Status != ports.StatusActive {
+			return CommitResult{}, newError(CodeConflict, "archived branch", nil)
+		}
 		if branch.Generation != req.ExpectedGeneration {
 			return CommitResult{}, generationConflict(branch.Generation)
 		}
@@ -493,6 +493,7 @@ func (s *Service) Restore(ctx context.Context, p ports.Principal, snapshotID str
 			r.root = target.RootTreeHash
 			r.counts = &tree.Stats{Files: target.EntryCount, Bytes: target.TotalBytes}
 		} else {
+			r.paths = []string{nfc}
 			g := s.getter(ws)
 			var res tree.Result
 			e, segs, err := tree.LookupPath(ctx, g, target.RootTreeHash, raw, nfc)
