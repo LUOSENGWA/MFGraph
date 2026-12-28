@@ -61,13 +61,12 @@ func (s *Store) ProjectCommit(_ context.Context, project, id string) (ports.Proj
 	return c, nil
 }
 
-func (s *Store) ProjectTimeline(_ context.Context, project string, before ports.TimelineCursor, limit int) ([]ports.ProjectCommit, error) {
+func (s *Store) ProjectTimeline(_ context.Context, project string, before ports.TimelineCursor, limit int) ([]ports.ProjectCommit, bool, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	var out []ports.ProjectCommit
 	for _, c := range s.cur.history {
 		if c.ProjectID == project && (before.SnapshotID == "" || c.Created < before.CreatedAtUs || c.Created == before.CreatedAtUs && c.ID < before.SnapshotID) {
-			c.Entries = slices.Clone(c.Entries)
 			out = append(out, c)
 		}
 	}
@@ -75,7 +74,19 @@ func (s *Store) ProjectTimeline(_ context.Context, project string, before ports.
 		a, b := out[i], out[j]
 		return a.Created > b.Created || a.Created == b.Created && a.ID > b.ID
 	})
-	return out[:min(len(out), limit)], nil
+	var total int
+	for i, c := range out {
+		if i >= limit || i > 0 && total+len(c.Entries) > ports.ProjectPageEntries {
+			return out[:i], true, nil
+		}
+		total += len(c.Entries)
+		entries := make([]ports.ProjectEntry, len(c.Entries))
+		for j, e := range c.Entries {
+			entries[j] = ports.ProjectEntry{WorkspaceID: e.WorkspaceID, SnapshotID: e.SnapshotID}
+		}
+		out[i].Entries = entries
+	}
+	return out, false, nil
 }
 
 func (s *Store) SavePin(_ context.Context, tx ports.Tx, p ports.Pin) error {

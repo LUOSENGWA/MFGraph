@@ -34,13 +34,17 @@ type Operation struct {
 	Entries                                                     []RestoreEntry
 }
 
+// Bound the workspace references loaded for a timeline page. A single
+// larger commit still fits on its own page and is never split.
+const ProjectPageEntries = 4096
+
 type HistoryRepo interface {
 	ProjectWorkspaces(ctx context.Context, project string) ([]string, error)
 	ProjectHead(ctx context.Context, project string) (ProjectHead, error)
 	ObservedSequence(context.Context) (int64, error)
 	SaveCommit(ctx context.Context, tx Tx, c ProjectCommit, base ProjectHead) (bool, error)
 	ProjectCommit(ctx context.Context, project, id string) (ProjectCommit, error)
-	ProjectTimeline(ctx context.Context, project string, before TimelineCursor, limit int) ([]ProjectCommit, error)
+	ProjectTimeline(ctx context.Context, project string, before TimelineCursor, limit int) (items []ProjectCommit, more bool, err error)
 	SavePin(context.Context, Tx, Pin) error
 	GetPin(ctx context.Context, id string) (Pin, error)
 	Pins(ctx context.Context, snapshot string, now int64) ([]Pin, error)

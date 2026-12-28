@@ -2,8 +2,8 @@ package core
 
 import (
 	"context"
+
 	"github.com/LUOSENGWA/MFGraph/internal/ports"
-	"strings"
 )
 
 func (s *Service) Pin(ctx context.Context, p ports.Principal, id, reason string, expires int64, key string) (ports.Pin, error) {
@@ -12,8 +12,8 @@ func (s *Service) Pin(ctx context.Context, p ports.Principal, id, reason string,
 	if err != nil {
 		return zero, err
 	}
-	if len(reason) > 255 || strings.TrimSpace(reason) == "" {
-		return zero, invalid("pin reason must be between 1 and 255 bytes")
+	if err := checkLabel("reason", reason, true); err != nil {
+		return zero, err
 	}
 	return idempotent(ctx, s, p, "POST /snapshots/{snapshot_id}/pin", key, struct {
 		ID, Reason string
@@ -32,6 +32,7 @@ func (s *Service) Pin(ctx context.Context, p ports.Principal, id, reason string,
 		return pin, mapErr(err, "pin")
 	})
 }
+
 func (s *Service) Pins(ctx context.Context, p ports.Principal, snapshot string) ([]ports.Pin, error) {
 	if _, _, err := s.snapshotAccess(ctx, p, snapshot, ports.ActionWorkspaceRead); err != nil {
 		return nil, err
@@ -39,7 +40,11 @@ func (s *Service) Pins(ctx context.Context, p ports.Principal, snapshot string) 
 	list, err := s.d.Store.Pins(ctx, snapshot, s.nowUs())
 	return list, mapErr(err, "pins")
 }
+
 func (s *Service) Unpin(ctx context.Context, p ports.Principal, id string) error {
+	if err := checkID("pin_id", id); err != nil {
+		return err
+	}
 	pin, err := s.d.Store.GetPin(ctx, id)
 	if err != nil {
 		return mapErr(err, "pin")
@@ -48,7 +53,10 @@ func (s *Service) Unpin(ctx context.Context, p ports.Principal, id string) error
 	if p.Ref != pin.Owner || p.ActorType != pin.OwnerType {
 		action = ports.ActionWorkspaceAdmin
 	}
-	if _, _, err = s.access(ctx, p, pin.WorkspaceID, action); err != nil {
+	if _, _, err = s.authorizeWorkspace(ctx, p, pin.WorkspaceID, action); err != nil {
+		if CodeOf(err) == CodeNotFound {
+			return notFound("pin")
+		}
 		return err
 	}
 	return mapErr(s.d.Store.WithTx(ctx, func(ctx context.Context, tx ports.Tx) error { return s.d.Store.ReleasePin(ctx, tx, id, s.nowUs()) }), "pin")

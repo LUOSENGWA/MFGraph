@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+
 	"github.com/LUOSENGWA/MFGraph/internal/api/gen"
 	"github.com/LUOSENGWA/MFGraph/internal/core"
 	"github.com/LUOSENGWA/MFGraph/internal/ports"
@@ -13,11 +14,15 @@ func projectCommitJSON(c ports.ProjectCommit) gen.ProjectCommit {
 		v.AsOfEventSeq = &c.Sequence
 	}
 	for i, e := range c.Entries {
-		at := ts(e.Observed)
-		v.Entries[i] = gen.ProjectEntry{WorkspaceId: e.WorkspaceID, SnapshotId: nullable(e.SnapshotID), BranchId: nullable(e.BranchID), RefName: nullable(e.RefName), ProjectNodeId: nullable(e.NodeID), ObservedAt: &at}
+		v.Entries[i] = gen.ProjectEntry{WorkspaceId: e.WorkspaceID, SnapshotId: nullable(e.SnapshotID), BranchId: nullable(e.BranchID), RefName: nullable(e.RefName), ProjectNodeId: nullable(e.NodeID)}
+		if e.Observed != 0 {
+			at := ts(e.Observed)
+			v.Entries[i].ObservedAt = &at
+		}
 	}
 	return v
 }
+
 func (h *handlers) CreateProjectCommit(ctx context.Context, req gen.CreateProjectCommitRequestObject) (gen.CreateProjectCommitResponseObject, error) {
 	s, p, err := h.service(ctx)
 	if err != nil {
@@ -29,6 +34,7 @@ func (h *handlers) CreateProjectCommit(ctx context.Context, req gen.CreateProjec
 	}
 	r := core.ProjectRequest{Message: b.Message, Auto: b.AutoHeads != nil && *b.AutoHeads, Parent: str(b.ParentCommitId), Expected: b.ExpectedGeneration}
 	if b.Entries != nil {
+		r.Entries = make([]ports.ProjectEntry, 0, len(*b.Entries))
 		for _, v := range *b.Entries {
 			r.Entries = append(r.Entries, ports.ProjectEntry{WorkspaceID: v.WorkspaceId, BranchID: str(v.BranchId), SnapshotID: str(v.SnapshotId), RefName: str(v.RefName), NodeID: str(v.ProjectNodeId)})
 		}
@@ -41,6 +47,7 @@ func (h *handlers) CreateProjectCommit(ctx context.Context, req gen.CreateProjec
 	out.Generation = &res.Generation
 	return gen.CreateProjectCommit201JSONResponse(out), nil
 }
+
 func (h *handlers) GetProjectCommit(ctx context.Context, req gen.GetProjectCommitRequestObject) (gen.GetProjectCommitResponseObject, error) {
 	s, p, err := h.service(ctx)
 	if err != nil {
@@ -49,6 +56,7 @@ func (h *handlers) GetProjectCommit(ctx context.Context, req gen.GetProjectCommi
 	v, err := s.GetProjectCommit(ctx, p, req.ProjectId, req.CommitId)
 	return gen.GetProjectCommit200JSONResponse(projectCommitJSON(v)), err
 }
+
 func (h *handlers) projectTimeline(ctx context.Context, project string, pg core.Page) (gen.ProjectTimeline, error) {
 	s, p, err := h.service(ctx)
 	if err != nil {
@@ -61,14 +69,17 @@ func (h *handlers) projectTimeline(ctx context.Context, project string, pg core.
 	}
 	return out, err
 }
+
 func (h *handlers) ListProjectCommits(ctx context.Context, req gen.ListProjectCommitsRequestObject) (gen.ListProjectCommitsResponseObject, error) {
 	v, err := h.projectTimeline(ctx, req.ProjectId, page(req.Params.Limit, req.Params.Cursor))
 	return gen.ListProjectCommits200JSONResponse(v), err
 }
+
 func (h *handlers) GetProjectTimeline(ctx context.Context, req gen.GetProjectTimelineRequestObject) (gen.GetProjectTimelineResponseObject, error) {
 	v, err := h.projectTimeline(ctx, req.ProjectId, page(req.Params.Limit, req.Params.Cursor))
 	return gen.GetProjectTimeline200JSONResponse(v), err
 }
+
 func (h *handlers) GetProjectDiff(ctx context.Context, req gen.GetProjectDiffRequestObject) (gen.GetProjectDiffResponseObject, error) {
 	s, p, err := h.service(ctx)
 	if err != nil {
@@ -88,6 +99,7 @@ func (h *handlers) GetProjectDiff(ctx context.Context, req gen.GetProjectDiffReq
 	}
 	return gen.GetProjectDiff200JSONResponse(out), nil
 }
+
 func operationJSON(op ports.Operation) gen.RestoreOperation {
 	out := gen.RestoreOperation{ProjectId: op.ProjectID, ProjectCommitId: op.CommitID, OperationId: op.ID, Attempt: op.Attempt, Status: op.Status, CreatedAt: ts(op.Created), UpdatedAt: ts(op.Updated), Entries: make([]gen.RestoreEntry, len(op.Entries))}
 	for i, e := range op.Entries {
@@ -95,6 +107,7 @@ func operationJSON(op ports.Operation) gen.RestoreOperation {
 	}
 	return out
 }
+
 func (h *handlers) RestoreProject(ctx context.Context, req gen.RestoreProjectRequestObject) (gen.RestoreProjectResponseObject, error) {
 	s, p, err := h.service(ctx)
 	if err != nil {
@@ -111,6 +124,7 @@ func (h *handlers) RestoreProject(ctx context.Context, req gen.RestoreProjectReq
 	v, err := s.RestoreProject(ctx, p, req.ProjectId, b.ProjectCommitId, list, str(req.Params.IdempotencyKey))
 	return gen.RestoreProject200JSONResponse(operationJSON(v)), err
 }
+
 func (h *handlers) GetProjectRestore(ctx context.Context, req gen.GetProjectRestoreRequestObject) (gen.GetProjectRestoreResponseObject, error) {
 	s, p, err := h.service(ctx)
 	if err != nil {
@@ -119,6 +133,7 @@ func (h *handlers) GetProjectRestore(ctx context.Context, req gen.GetProjectRest
 	v, err := s.ProjectRestore(ctx, p, req.ProjectId, req.OperationId)
 	return gen.GetProjectRestore200JSONResponse(operationJSON(v)), err
 }
+
 func (h *handlers) RetryProjectRestore(ctx context.Context, req gen.RetryProjectRestoreRequestObject) (gen.RetryProjectRestoreResponseObject, error) {
 	s, p, err := h.service(ctx)
 	if err != nil {
@@ -127,6 +142,7 @@ func (h *handlers) RetryProjectRestore(ctx context.Context, req gen.RetryProject
 	v, err := s.RetryProjectRestore(ctx, p, req.ProjectId, req.OperationId, str(req.Params.IdempotencyKey))
 	return gen.RetryProjectRestore200JSONResponse(operationJSON(v)), err
 }
+
 func pinJSON(v ports.Pin) gen.Pin {
 	r := gen.Pin{PinId: v.ID, SnapshotId: v.SnapshotID, WorkspaceId: v.WorkspaceID, Owner: v.Owner, Reason: v.Reason, CreatedAt: ts(v.Created)}
 	if v.Expires != 0 {
@@ -135,6 +151,7 @@ func pinJSON(v ports.Pin) gen.Pin {
 	}
 	return r
 }
+
 func (h *handlers) PinSnapshot(ctx context.Context, req gen.PinSnapshotRequestObject) (gen.PinSnapshotResponseObject, error) {
 	s, p, err := h.service(ctx)
 	if err != nil {
@@ -153,6 +170,7 @@ func (h *handlers) PinSnapshot(ctx context.Context, req gen.PinSnapshotRequestOb
 	v, err := s.Pin(ctx, p, req.SnapshotId, req.Body.Reason, expires, str(req.Params.IdempotencyKey))
 	return gen.PinSnapshot201JSONResponse(pinJSON(v)), err
 }
+
 func (h *handlers) ListPins(ctx context.Context, req gen.ListPinsRequestObject) (gen.ListPinsResponseObject, error) {
 	s, p, err := h.service(ctx)
 	if err != nil {
@@ -165,6 +183,7 @@ func (h *handlers) ListPins(ctx context.Context, req gen.ListPinsRequestObject) 
 	}
 	return gen.ListPins200JSONResponse(out), err
 }
+
 func (h *handlers) DeletePin(ctx context.Context, req gen.DeletePinRequestObject) (gen.DeletePinResponseObject, error) {
 	s, p, err := h.service(ctx)
 	if err != nil {

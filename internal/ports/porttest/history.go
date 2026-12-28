@@ -30,8 +30,10 @@ func testHistory(t *testing.T, s Store) {
 	if err != nil || !reflect.DeepEqual(got, c) {
 		t.Fatal(got, err)
 	}
-	timeline, err := s.ProjectTimeline(ctx, c.ProjectID, ports.TimelineCursor{}, 1)
-	if err != nil || len(timeline) != 1 || !reflect.DeepEqual(timeline[0], c) {
+	timeline, more, err := s.ProjectTimeline(ctx, c.ProjectID, ports.TimelineCursor{}, 1)
+	summary := c
+	summary.Entries = []ports.ProjectEntry{{WorkspaceID: wsA, SnapshotID: "snap"}}
+	if err != nil || more || len(timeline) != 1 || !reflect.DeepEqual(timeline[0], summary) {
 		t.Fatal(timeline, err)
 	}
 	pins, err := s.Pins(ctx, "snap", 8)

@@ -16,6 +16,7 @@ type ProjectRequest struct {
 	Auto            bool
 	Entries         []ports.ProjectEntry
 }
+
 type HistoryResult struct {
 	Commit     ports.ProjectCommit
 	Generation int64
@@ -35,6 +36,7 @@ func (s *Service) projectAccess(ctx context.Context, p ports.Principal, id strin
 	}
 	return s.checkProject(ctx, p, action, proj)
 }
+
 func (s *Service) member(ctx context.Context, p ports.Principal, project, ws string, action ports.Action) (ports.Workspace, error) {
 	v, _, err := s.authorizeWorkspace(ctx, p, ws, action)
 	if err != nil {
@@ -48,7 +50,7 @@ func (s *Service) member(ctx context.Context, p ports.Principal, project, ws str
 
 func (s *Service) resolveEntries(ctx context.Context, p ports.Principal, project string, r ProjectRequest) ([]ports.ProjectEntry, error) {
 	list := append([]ports.ProjectEntry(nil), r.Entries...)
-	if len(list) == 0 && r.Auto {
+	if r.Entries == nil && r.Auto {
 		ids, err := s.d.Store.ProjectWorkspaces(ctx, project)
 		if err != nil {
 			return nil, mapErr(err, "workspaces")
@@ -85,7 +87,7 @@ func (s *Service) resolveEntries(ctx context.Context, p ports.Principal, project
 		if err != nil {
 			return nil, mapErr(err, "branch")
 		}
-		if b.ID != "" && e.RefName != "" && b.RefName != e.RefName {
+		if b.ID != "" && (b.WorkspaceID != e.WorkspaceID || e.RefName != "" && b.RefName != e.RefName || r.Auto && b.Status != ports.StatusActive) {
 			return nil, notFound("branch")
 		}
 		if r.Auto {
@@ -113,7 +115,9 @@ func (s *Service) resolveEntries(ctx context.Context, p ports.Principal, project
 	}
 	return list, nil
 }
+
 func refConflict() error { return newError("project_ref_conflict", "the project head changed", nil) }
+
 func (s *Service) CreateProjectCommit(ctx context.Context, p ports.Principal, project string, r ProjectRequest, key string) (HistoryResult, error) {
 	var zero HistoryResult
 	if err := s.projectAccess(ctx, p, project, ports.ActionProjectWrite); err != nil {
@@ -121,6 +125,11 @@ func (s *Service) CreateProjectCommit(ctx context.Context, p ports.Principal, pr
 	}
 	if err := s.projectAccess(ctx, p, project, ports.ActionProjectRead); err != nil {
 		return zero, err
+	}
+	if r.Parent != "" {
+		if err := checkID("parent_commit_id", r.Parent); err != nil {
+			return zero, err
+		}
 	}
 	if err := checkLength("message", r.Message, maxMessage); err != nil {
 		return zero, err
@@ -155,6 +164,7 @@ func (s *Service) CreateProjectCommit(ctx context.Context, p ports.Principal, pr
 		ids := make([]string, len(entries))
 		for i, e := range entries {
 			ids[i] = e.WorkspaceID
+			c.Created = max(c.Created, e.Observed)
 		}
 		var parent *string
 		if c.Parent != "" {
@@ -166,8 +176,11 @@ func (s *Service) CreateProjectCommit(ctx context.Context, p ports.Principal, pr
 			c.Created = max(c.Created, prev.Created+1)
 		}
 		ev, err := s.events(p, project, c.Created, eventSpec{kind: ports.EventProjectCommitCreated, key: c.ID, version: int64(len(entries)), data: projectCreatedData{c.ID, parent, len(ids), ids}})
-		if err != nil {
+		if errors.Is(err, errEventTooLarge) {
 			return zero, invalid("project event cannot contain this many workspaces")
+		}
+		if err != nil {
+			return zero, err
 		}
 		out := HistoryResult{c, base.Generation + 1}
 		err = s.d.Store.WithTx(ctx, func(ctx context.Context, tx ports.Tx) error {
@@ -189,9 +202,13 @@ func (s *Service) CreateProjectCommit(ctx context.Context, p ports.Principal, pr
 		return out, mapErr(err, "project commit")
 	})
 }
+
 func (s *Service) GetProjectCommit(ctx context.Context, p ports.Principal, project, id string) (ports.ProjectCommit, error) {
 	var zero ports.ProjectCommit
 	if err := s.projectAccess(ctx, p, project, ports.ActionProjectRead); err != nil {
+		return zero, err
+	}
+	if err := checkID("project_commit_id", id); err != nil {
 		return zero, err
 	}
 	c, err := s.d.Store.ProjectCommit(ctx, project, id)
@@ -205,6 +222,7 @@ func (s *Service) GetProjectCommit(ctx context.Context, p ports.Principal, proje
 	}
 	return c, nil
 }
+
 func (s *Service) ProjectTimeline(ctx context.Context, p ports.Principal, project string, pg Page) ([]ports.ProjectCommit, ports.ProjectHead, string, error) {
 	var head ports.ProjectHead
 	if err := s.projectAccess(ctx, p, project, ports.ActionProjectRead); err != nil {
@@ -227,14 +245,13 @@ func (s *Service) ProjectTimeline(ctx context.Context, p ports.Principal, projec
 	if err != nil {
 		return nil, head, "", mapErr(err, "ref")
 	}
-	items, err := s.d.Store.ProjectTimeline(ctx, project, before, limit+1)
+	items, more, err := s.d.Store.ProjectTimeline(ctx, project, before, limit)
 	if err != nil {
 		return nil, head, "", mapErr(err, "timeline")
 	}
 	next := ""
-	if len(items) > limit {
-		items = items[:limit]
-		last := items[limit-1]
+	if more && len(items) > 0 {
+		last := items[len(items)-1]
 		next = scope.timelineCursor(ports.TimelineCursor{CreatedAtUs: last.Created, SnapshotID: last.ID})
 	}
 	seen := map[string]bool{}
@@ -256,6 +273,7 @@ type WorkspaceDiff struct {
 	Files                         []tree.DiffEntry
 	Truncated                     bool
 }
+
 type ProjectChanges struct {
 	Items                   []WorkspaceDiff
 	Added, Removed, Changed int

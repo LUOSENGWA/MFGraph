@@ -77,12 +77,16 @@ func (s *Store) SaveCommit(ctx context.Context, tx ports.Tx, c ports.ProjectComm
 
 const commitCols = "project_commit_id,project_id,COALESCE(parent_commit_id,''),author_ref,COALESCE(author_type,''),COALESCE(author_principal_uid,''),message,observed_event_seq,consistency,created_at_us"
 
-func scanProjectCommit(row scanner) (c ports.ProjectCommit, err error) {
-	err = row.Scan(&c.ID, &c.ProjectID, &c.Parent, &c.Author, &c.AuthorType, &c.AuthorUID, &c.Message, &c.Sequence, &c.Consistency, &c.Created)
+func scanProjectCommit(row scanner, count *int) (c ports.ProjectCommit, err error) {
+	dest := []any{&c.ID, &c.ProjectID, &c.Parent, &c.Author, &c.AuthorType, &c.AuthorUID, &c.Message, &c.Sequence, &c.Consistency, &c.Created}
+	if count != nil {
+		dest = append(dest, count)
+	}
+	err = row.Scan(dest...)
 	return c, wrap(err)
 }
 
-func (s *Store) entries(ctx context.Context, commits []ports.ProjectCommit) error {
+func (s *Store) entries(ctx context.Context, commits []ports.ProjectCommit, summary bool) error {
 	if len(commits) == 0 {
 		return nil
 	}
@@ -92,7 +96,11 @@ func (s *Store) entries(ctx context.Context, commits []ports.ProjectCommit) erro
 		ids[i] = c.ID
 		index[c.ID] = i
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT project_commit_id,workspace_id,snapshot_id,COALESCE(branch_id,''),ref_name,COALESCE(project_node_id,''),observed_at_us FROM project_commit_entries WHERE project_commit_id IN ("+placeholders(len(ids))+") ORDER BY project_commit_id,workspace_id", ids...)
+	cols := "project_commit_id,workspace_id,snapshot_id"
+	if !summary {
+		cols += ",COALESCE(branch_id,''),ref_name,COALESCE(project_node_id,''),observed_at_us"
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT "+cols+" FROM project_commit_entries WHERE project_commit_id IN ("+placeholders(len(ids))+") ORDER BY project_commit_id,workspace_id", ids...)
 	if err != nil {
 		return wrap(err)
 	}
@@ -100,7 +108,11 @@ func (s *Store) entries(ctx context.Context, commits []ports.ProjectCommit) erro
 	for rows.Next() {
 		var e ports.ProjectEntry
 		var id string
-		if err := rows.Scan(&id, &e.WorkspaceID, &e.SnapshotID, &e.BranchID, &e.RefName, &e.NodeID, &e.Observed); err != nil {
+		dest := []any{&id, &e.WorkspaceID, &e.SnapshotID}
+		if !summary {
+			dest = append(dest, &e.BranchID, &e.RefName, &e.NodeID, &e.Observed)
+		}
+		if err := rows.Scan(dest...); err != nil {
 			return wrap(err)
 		}
 		i := index[id]
@@ -110,40 +122,52 @@ func (s *Store) entries(ctx context.Context, commits []ports.ProjectCommit) erro
 }
 
 func (s *Store) ProjectCommit(ctx context.Context, project, id string) (ports.ProjectCommit, error) {
-	c, err := scanProjectCommit(s.db.QueryRowContext(ctx, "SELECT "+commitCols+" FROM project_commits WHERE project_id=? AND project_commit_id=?", project, id))
+	c, err := scanProjectCommit(s.db.QueryRowContext(ctx, "SELECT "+commitCols+" FROM project_commits WHERE project_id=? AND project_commit_id=?", project, id), nil)
 	if err != nil {
 		return c, err
 	}
 	list := []ports.ProjectCommit{c}
-	err = s.entries(ctx, list)
+	err = s.entries(ctx, list, false)
 	return list[0], err
 }
 
-func (s *Store) ProjectTimeline(ctx context.Context, project string, before ports.TimelineCursor, limit int) ([]ports.ProjectCommit, error) {
-	query := "SELECT " + commitCols + " FROM project_commits WHERE project_id=?"
+func (s *Store) ProjectTimeline(ctx context.Context, project string, before ports.TimelineCursor, limit int) ([]ports.ProjectCommit, bool, error) {
+	query := "SELECT " + commitCols + `, (SELECT COUNT(*) FROM project_commit_entries e
+		WHERE e.project_commit_id=c.project_commit_id) FROM project_commits c WHERE project_id=?`
 	args := []any{project}
 	if before.SnapshotID != "" {
 		query += " AND (created_at_us<? OR (created_at_us=? AND project_commit_id<?))"
 		args = append(args, before.CreatedAtUs, before.CreatedAtUs, before.SnapshotID)
 	}
 	query += " ORDER BY created_at_us DESC,project_commit_id DESC LIMIT ?"
-	rows, err := s.db.QueryContext(ctx, query, append(args, limit)...)
+	rows, err := s.db.QueryContext(ctx, query, append(args, limit+1)...)
 	if err != nil {
-		return nil, wrap(err)
+		return nil, false, wrap(err)
 	}
 	defer rows.Close()
 	var out []ports.ProjectCommit
+	more := false
+	var total int
 	for rows.Next() {
-		c, err := scanProjectCommit(rows)
+		var count int
+		c, err := scanProjectCommit(rows, &count)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
+		if len(out) == limit || len(out) > 0 && total+count > ports.ProjectPageEntries {
+			more = true
+			break
+		}
+		total += count
 		out = append(out, c)
 	}
 	if err = rows.Err(); err != nil {
-		return nil, wrap(err)
+		return nil, false, wrap(err)
 	}
-	return out, s.entries(ctx, out)
+	if err = rows.Close(); err != nil {
+		return nil, false, wrap(err)
+	}
+	return out, more, s.entries(ctx, out, true)
 }
 
 const pinCols = "pin_id,workspace_id,snapshot_id,owner_ref,COALESCE(owner_type,''),COALESCE(owner_principal_uid,''),reason,created_at_us,COALESCE(expires_at_us,0),COALESCE(released_at_us,0)"
