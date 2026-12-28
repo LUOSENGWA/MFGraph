@@ -109,8 +109,10 @@ Lease changes and their events commit together. Break-glass releases the existin
   transaction have a defined order (`workspace_created` before `branch_created`, the snapshot event before
   `branch_updated`) and are one microsecond apart in the outbox, and a
   change of a branch is recorded at least two microseconds after its
-  previous change; the outbox is read by its time column and then by row
-  ID, so this order holds whatever the clock and the IDs do.
+  previous change. Writers reserve consecutive outbox positions in the
+  same transaction as their changes. Within a batch, rows sort by creation
+  time and then row ID. Older rows with a null position drain first in
+  their original order. A rollback consumes no positions.
 - **Between branches, events follow
   the order in which their transactions completed,** not the time they
   record: a change that started earlier but committed later reaches the

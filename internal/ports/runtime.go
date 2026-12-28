@@ -50,7 +50,7 @@ type Event struct {
 	WorkspaceID string
 	AggregateID string // the business key: snapshot, branch, lease or workspace ID
 	Payload     []byte // the envelope (JSON)
-	CreatedAtUs int64  // epoch microseconds; the outbox is ordered by (CreatedAtUs, ID)
+	CreatedAtUs int64  // epoch microseconds; orders rows within a single transaction
 }
 
 // Tx is an open unit of work created by a Transactor. It is passed to every
@@ -82,7 +82,7 @@ type EventSink interface {
 type OutboxQueue interface {
 	// PendingEvents returns up to limit committed events that are not
 	// published yet and have a current kind (mfgraph.*), in outbox order:
-	// by CreatedAtUs, then by ID.
+	// legacy rows first, then commit order. Each batch sorts by CreatedAtUs and ID.
 	PendingEvents(ctx context.Context, limit int) ([]Event, error)
 	// MarkPublished records that an event was delivered; a published event
 	// stays published.

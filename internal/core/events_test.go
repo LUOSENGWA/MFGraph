@@ -138,7 +138,7 @@ func TestEvents(t *testing.T) {
 	}
 
 	rows, _ := store.Events(ctx)
-	// The forwarder reads the outbox by (created_at_us, event_id).
+	// Committed batches preserve their internal (created_at_us, event_id) order.
 	sorted := append([]ports.Event(nil), rows...)
 	sort.SliceStable(sorted, func(i, j int) bool {
 		if sorted[i].CreatedAtUs != sorted[j].CreatedAtUs {

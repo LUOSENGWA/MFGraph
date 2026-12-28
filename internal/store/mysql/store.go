@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"sort"
 	"strings"
 	"syscall"
 
@@ -37,9 +38,10 @@ func New(db *sql.DB) *Store { return &Store{db: db} }
 func (s *Store) Ping(ctx context.Context) error { return wrap(s.db.PingContext(ctx)) }
 
 type txn struct {
-	store *Store
-	tx    *sql.Tx
-	done  bool
+	store  *Store
+	tx     *sql.Tx
+	done   bool
+	events []eventOrder
 }
 
 func (*txn) TxKind() string { return "mysql" }
@@ -64,10 +66,46 @@ func (s *Store) WithTx(ctx context.Context, fn func(ctx context.Context, tx port
 	if err := fn(ctx, t); err != nil {
 		return err
 	}
+	if len(t.events) > 0 {
+		if err := t.orderEvents(ctx); err != nil {
+			return err
+		}
+	}
 	if err := sqlTx.Commit(); err != nil {
 		return wrap(err)
 	}
 	committed = true
+	return nil
+}
+
+type eventOrder struct {
+	id string
+	at int64
+}
+
+// Reserve consecutive positions only after the transaction has finished its
+// business writes. The sequence row stays locked through commit. A reader
+// observing N can therefore never miss an uncommitted event below N.
+// Pre-upgrade rows keep their NULL positions and drain first.
+func (t *txn) orderEvents(ctx context.Context) error {
+	sort.Slice(t.events, func(i, j int) bool {
+		a, b := t.events[i], t.events[j]
+		return a.at < b.at || a.at == b.at && a.id < b.id
+	})
+	n := len(t.events)
+	_, err := t.tx.ExecContext(ctx, "INSERT INTO outbox_sequence(singleton,last_allocated) VALUES(1,?) ON DUPLICATE KEY UPDATE last_allocated=last_allocated+?", n, n)
+	if err != nil {
+		return wrap(err)
+	}
+	var last int64
+	if err = t.tx.QueryRowContext(ctx, "SELECT last_allocated FROM outbox_sequence WHERE singleton=1 FOR UPDATE").Scan(&last); err != nil {
+		return wrap(err)
+	}
+	for i, ev := range t.events {
+		if _, err = t.tx.ExecContext(ctx, "UPDATE outbox_events SET id=? WHERE event_id=?", last-int64(n-1-i), ev.id); err != nil {
+			return wrap(err)
+		}
+	}
 	return nil
 }
 
@@ -671,13 +709,17 @@ func (s *Store) Append(ctx context.Context, tx ports.Tx, ev ports.Event) error {
 	_, err = q.ExecContext(ctx, `INSERT INTO outbox_events (event_id, workspace_id, event_type, aggregate_id, payload_json, status,
 		retry_count, created_at_us) VALUES (?, ?, ?, ?, ?, 'pending', 0, ?)`,
 		ev.ID, nullString(ev.WorkspaceID), ev.Type, nullString(ev.AggregateID), string(ev.Payload), ev.CreatedAtUs)
+	if err == nil {
+		t := tx.(*txn)
+		t.events = append(t.events, eventOrder{ev.ID, ev.CreatedAtUs})
+	}
 	return wrap(err)
 }
 
 // Events returns every outbox event, oldest first (tests and diagnostics).
 func (s *Store) Events(ctx context.Context) ([]ports.Event, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT event_id, workspace_id, event_type, aggregate_id, payload_json, created_at_us
-		FROM outbox_events ORDER BY created_at_us, event_id`)
+		FROM outbox_events ORDER BY id, created_at_us, event_id`)
 	if err != nil {
 		return nil, wrap(err)
 	}
@@ -699,7 +741,7 @@ func (s *Store) Events(ctx context.Context) ([]ports.Event, error) {
 // PendingEvents implements ports.OutboxQueue.
 func (s *Store) PendingEvents(ctx context.Context, limit int) ([]ports.Event, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT event_id, workspace_id, event_type, aggregate_id, payload_json, created_at_us
-		FROM outbox_events WHERE status = 'pending' AND event_type LIKE ? ORDER BY created_at_us, event_id LIMIT ?`,
+		FROM outbox_events WHERE status = 'pending' AND event_type LIKE ? ORDER BY id, created_at_us, event_id LIMIT ?`,
 		ports.EventPrefix+"%", limit)
 	if err != nil {
 		return nil, wrap(err)
