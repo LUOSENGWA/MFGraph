@@ -195,17 +195,17 @@ func (s *Service) Commit(ctx context.Context, p ports.Principal, workspaceID str
 				changes[i].Size = blobs[changes[i].Hash].Size
 			}
 		}
-		res, err := tree.Apply(ctx, s.getter(ws.ID), head.root, changes)
+		res, err := tree.Apply(ctx, s.getter(ws), head.root, changes)
 		if err != nil {
 			return CommitResult{}, treeError(err)
 		}
 		if res.Root == head.root {
 			return CommitResult{}, invalidReason(ReasonNoChanges, "the changes do not change the tree")
 		}
-		if err := s.putNodes(ctx, ws.ID, res.Nodes); err != nil {
+		if err := s.putNodes(ctx, ws, res.Nodes); err != nil {
 			return CommitResult{}, err
 		}
-		packs, err := layout.SmallPacks(ctx, s.d.Objects, s.d.IDs.NewID, ws.StoragePrefix, s.cfg.SmallFileBytes, s.cfg.PackBytes, blobs)
+		packs, err := s.source(ws).SmallPacks(ctx, s.d.IDs.NewID, s.cfg.SmallFileBytes, s.cfg.PackBytes, blobs)
 		if err != nil {
 			if layout.Missing(err) {
 				return CommitResult{}, blobMissing(ReasonMissingInStorage, "invalid staged content", nil)
@@ -220,8 +220,8 @@ func (s *Service) Commit(ctx context.Context, p ports.Principal, workspaceID str
 	})
 }
 
-// checkBlobs returns the blobs of the hashes, or blob_missing.
-func (s *Service) checkBlobs(ctx context.Context, ws ports.Workspace, hashes []contenthash.Hash) (map[contenthash.Hash]ports.Blob, error) {
+// checkBlobs retains the exact extent checked for each staged whole file.
+func (s *Service) checkBlobs(ctx context.Context, ws ports.Workspace, hashes []contenthash.Hash) (map[contenthash.Hash]layout.CheckedBlob, error) {
 	blobs, err := s.d.Store.GetBlobs(ctx, nil, ws.ID, hashes)
 	if err != nil {
 		return nil, mapErr(err, "blobs")
@@ -236,9 +236,10 @@ func (s *Service) checkBlobs(ctx context.Context, ws ports.Workspace, hashes []c
 		return nil, blobMissing(ReasonNotUploaded, "content not uploaded to this workspace", missing)
 	}
 	src := s.source(ws)
+	checked := make(map[contenthash.Hash]layout.CheckedBlob, len(blobs))
 	for _, h := range hashes {
 		b := blobs[h]
-		_, err := src.Check(ctx, b)
+		es, err := src.Check(ctx, b)
 		// Another commit can publish a pack between GetBlobs and the extent
 		// lookup. Recheck only that transition against the immutable live
 		// layout. The branch CAS still decides which writer wins.
@@ -248,20 +249,27 @@ func (s *Service) checkBlobs(ctx context.Context, ws ports.Workspace, hashes []c
 				err = readErr
 			} else if current.Status == ports.BlobLive && current.Chunking == ports.LayoutPack && current.Size == b.Size {
 				blobs[h] = current
-				_, err = src.Check(ctx, current)
+				b = current
+				es, err = src.Check(ctx, current)
 			}
 		}
 		switch {
 		case layout.Missing(err):
 			missing = append(missing, h.String())
+			continue
 		case err != nil:
 			return nil, mapErr(err, "object")
 		}
+		item := layout.CheckedBlob{Size: b.Size}
+		if b.Status == ports.BlobStaged && b.Chunking == ports.LayoutWhole {
+			item.StagedWhole = &es[0]
+		}
+		checked[h] = item
 	}
 	if len(missing) > 0 {
 		return nil, blobMissing(ReasonMissingInStorage, "content missing from storage", missing)
 	}
-	return blobs, nil
+	return checked, nil
 }
 
 func blobMissing(reason, message string, hashes []string) *Error {
@@ -270,7 +278,7 @@ func blobMissing(reason, message string, hashes []string) *Error {
 }
 
 func (s *Service) source(ws ports.Workspace) layout.Source {
-	return layout.Source{DB: s.d.Store, Objects: s.d.Objects, Prefix: ws.StoragePrefix, Logger: s.d.Logger}
+	return layout.Source{DB: s.d.Store, Objects: s.backend(ws).Objects, Prefix: ws.StoragePrefix, Logger: s.d.Logger}
 }
 
 // treeError maps the errors of tree.Apply and tree.Graft.
@@ -289,14 +297,14 @@ func treeError(err error) error {
 }
 
 // putNodes stores the new tree nodes before the database refers to them.
-func (s *Service) putNodes(ctx context.Context, workspaceID string, nodes map[contenthash.Hash][]byte) error {
+func (s *Service) putNodes(ctx context.Context, ws ports.Workspace, nodes map[contenthash.Hash][]byte) error {
 	hs := make([]contenthash.Hash, 0, len(nodes))
 	for h := range nodes {
 		hs = append(hs, h)
 	}
 	sort.Slice(hs, func(i, j int) bool { return hs[i].Hex() < hs[j].Hex() })
 	for _, h := range hs {
-		if err := s.d.Trees.Put(ctx, workspaceID, h, nodes[h]); err != nil {
+		if err := s.backend(ws).Trees.Put(ctx, ws.ID, h, nodes[h]); err != nil {
 			return mapErr(err, "tree node")
 		}
 	}
@@ -420,7 +428,7 @@ func (s *Service) record(ctx context.Context, p ports.Principal, ws ports.Worksp
 func (s *Service) publishPack(ctx context.Context, tx ports.Tx, ws string, w ports.PackWrite, now int64) error {
 	published := make([]ports.PackChunk, 0, len(w.Chunks))
 	for _, c := range w.Chunks {
-		e := ports.Extent{Key: w.Pack.Key, Offset: c.Offset, Length: c.Length, ChunkHash: c.Hash}
+		e := ports.Extent{Key: w.Pack.Key, Version: w.Pack.Version, Offset: c.Offset, Length: c.Length, ChunkHash: c.Hash}
 		ok, err := s.d.Store.SetExtents(ctx, tx, ws, c.Hash, ports.LayoutPack, []ports.Extent{e}, now)
 		if err != nil {
 			return err
@@ -485,7 +493,7 @@ func (s *Service) Restore(ctx context.Context, p ports.Principal, snapshotID str
 			r.root = target.RootTreeHash
 			r.counts = &tree.Stats{Files: target.EntryCount, Bytes: target.TotalBytes}
 		} else {
-			g := s.getter(ws.ID)
+			g := s.getter(ws)
 			var res tree.Result
 			e, segs, err := tree.LookupPath(ctx, g, target.RootTreeHash, raw, nfc)
 			switch {
@@ -502,7 +510,7 @@ func (s *Service) Restore(ctx context.Context, p ports.Principal, snapshotID str
 			if err != nil {
 				return CommitResult{}, treeError(err)
 			}
-			if err := s.putNodes(ctx, ws.ID, res.Nodes); err != nil {
+			if err := s.putNodes(ctx, ws, res.Nodes); err != nil {
 				return CommitResult{}, err
 			}
 			r.root, r.delta = res.Root, res.Delta

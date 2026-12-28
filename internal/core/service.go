@@ -62,14 +62,21 @@ type Config struct {
 	HostOwnsProjects bool
 }
 
+// Backend binds file storage and tree storage to one persisted workspace identity.
+type Backend struct {
+	Objects ports.BlobStore
+	Trees   ports.TreeStore
+}
+
 // Deps are the ports the use cases run on.
 type Deps struct {
-	Store   ports.Store
-	Objects ports.BlobStore // file contents
-	Trees   ports.TreeStore // tree nodes
-	Authz   ports.Authorizer
-	Clock   ports.Clock
-	IDs     ports.IDGen
+	Store         ports.Store
+	OtherBackends map[string]Backend
+	Objects       ports.BlobStore // file contents
+	Trees         ports.TreeStore // tree nodes
+	Authz         ports.Authorizer
+	Clock         ports.Clock
+	IDs           ports.IDGen
 	// Logger receives warnings about stored data (nil: slog.Default()).
 	Logger *slog.Logger
 	// EventsCommitted, if set, is called after a change committed outbox
@@ -235,6 +242,9 @@ func (s *Service) access(ctx context.Context, p ports.Principal, workspaceID str
 	if err := s.check(ctx, p, action, res, "workspace"); err != nil {
 		return ports.Workspace{}, ports.Project{}, err
 	}
+	if b := s.backend(ws); b.Objects == nil || b.Trees == nil {
+		return ports.Workspace{}, ports.Project{}, mapErr(ports.ErrStorageUnavailable, "workspace storage backend")
+	}
 	return ws, proj, nil
 }
 
@@ -270,10 +280,19 @@ func (s *Service) snapshotAccess(ctx context.Context, p ports.Principal, snapsho
 	return snap, ws, nil
 }
 
+// Only new workspaces use the current default. Never resolve a missing
+// backend by guessing from the path or switching to a different bucket.
+func (s *Service) backend(ws ports.Workspace) Backend {
+	if ws.StorageBackendID == s.cfg.StorageBackendID {
+		return Backend{Objects: s.d.Objects, Trees: s.d.Trees}
+	}
+	return s.d.OtherBackends[ws.StorageBackendID]
+}
+
 // getter reads the tree nodes of a workspace.
-func (s *Service) getter(workspaceID string) tree.Getter {
+func (s *Service) getter(ws ports.Workspace) tree.Getter {
 	return tree.GetterFunc(func(ctx context.Context, h contenthash.Hash) ([]byte, error) {
-		return s.d.Trees.Get(ctx, workspaceID, h)
+		return s.backend(ws).Trees.Get(ctx, ws.ID, h)
 	})
 }
 

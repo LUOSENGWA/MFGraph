@@ -81,7 +81,7 @@ func (s Source) Check(ctx context.Context, b ports.Blob) ([]ports.Extent, error)
 		return nil, err
 	}
 	for _, e := range es {
-		info, err := s.Objects.Stat(ctx, storagekey.Join(s.Prefix, e.Key))
+		info, err := s.stat(ctx, e)
 		if err != nil {
 			return nil, err
 		}
@@ -112,7 +112,7 @@ func (s Source) Open(ctx context.Context, b ports.Blob, start, length int64) (io
 		return io.NopCloser(bytes.NewReader(nil)), nil
 	}
 	if b.Chunking == "" || b.Chunking == ports.LayoutWhole {
-		return s.Objects.Get(ctx, storagekey.Join(s.Prefix, es[0].Key), start, length)
+		return s.get(ctx, es[0], start, length)
 	}
 	if b.Chunking == ports.LayoutPack {
 		es[0].ChunkHash = b.Hash
@@ -144,7 +144,7 @@ func (r *reader) next() error {
 		return io.ErrUnexpectedEOF
 	}
 	e := r.es[0]
-	rc, err := r.src.Objects.Get(r.ctx, storagekey.Join(r.src.Prefix, e.Key), e.Offset, e.Length)
+	rc, err := r.src.get(r.ctx, e, e.Offset, e.Length)
 	if err != nil {
 		return err
 	}
@@ -176,3 +176,27 @@ func (r *reader) Read(p []byte) (int, error) {
 	return n, nil
 }
 func (r *reader) Close() error { r.es = nil; r.buf = nil; r.left = 0; return nil }
+
+func (s Source) stat(ctx context.Context, e ports.Extent) (ports.ObjectInfo, error) {
+	key := storagekey.Join(s.Prefix, e.Key)
+	if e.Version == "" {
+		return s.Objects.Stat(ctx, key)
+	}
+	store, ok := s.Objects.(ports.VersionedStore)
+	if !ok {
+		return ports.ObjectInfo{}, ports.ErrInvalidLayout
+	}
+	return store.StatVersion(ctx, key, e.Version)
+}
+
+func (s Source) get(ctx context.Context, e ports.Extent, offset, length int64) (io.ReadCloser, error) {
+	key := storagekey.Join(s.Prefix, e.Key)
+	if e.Version == "" {
+		return s.Objects.Get(ctx, key, offset, length)
+	}
+	store, ok := s.Objects.(ports.VersionedStore)
+	if !ok {
+		return nil, ports.ErrInvalidLayout
+	}
+	return store.GetVersion(ctx, key, e.Version, offset, length)
+}

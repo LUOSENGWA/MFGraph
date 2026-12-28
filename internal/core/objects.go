@@ -46,7 +46,7 @@ func (s *Service) PutObject(ctx context.Context, p ports.Principal, req PutObjec
 	}
 	keyOf := func(h contenthash.Hash) string { return storagekey.Join(ws.StoragePrefix, storagekey.ObjectKey(h)) }
 	tmpDir := storagekey.Join(ws.StoragePrefix, "objects")
-	info, _, err := s.d.Objects.PutStream(ctx, tmpDir, req.Body, s.cfg.MaxUploadBytes, expected, keyOf)
+	info, _, err := s.backend(ws).Objects.PutStream(ctx, tmpDir, req.Body, s.cfg.MaxUploadBytes, expected, keyOf)
 	switch {
 	case errors.Is(err, ports.ErrTooLarge):
 		return ports.Blob{}, false, s.tooLarge()
@@ -62,7 +62,7 @@ func (s *Service) PutObject(ctx context.Context, p ports.Principal, req PutObjec
 		if err := s.d.Store.InsertBlob(ctx, tx, blob); err != nil {
 			return err
 		}
-		ok, err := s.d.Store.SetExtents(ctx, tx, ws.ID, blob.Hash, ports.LayoutWhole, []ports.Extent{{Key: blob.StorageKey, Length: blob.Size}}, blob.CreatedAtUs)
+		ok, err := s.d.Store.SetExtents(ctx, tx, ws.ID, blob.Hash, ports.LayoutWhole, []ports.Extent{{Key: blob.StorageKey, Version: info.VersionID, Length: blob.Size}}, blob.CreatedAtUs)
 		if err != nil {
 			return err
 		}
