@@ -38,7 +38,7 @@ func (s *Store) SaveCommit(_ context.Context, tx ports.Tx, c ports.ProjectCommit
 	if err != nil {
 		return false, err
 	}
-	if st.refs[c.ProjectID] != base {
+	if current := st.refs[c.ProjectID]; current.ID != base.ID || current.Generation != base.Generation {
 		return false, nil
 	}
 	if _, exists := st.history[c.ID]; exists {
@@ -46,7 +46,7 @@ func (s *Store) SaveCommit(_ context.Context, tx ports.Tx, c ports.ProjectCommit
 	}
 	c.Entries = slices.Clone(c.Entries)
 	st.history[c.ID] = c
-	st.refs[c.ProjectID] = ports.ProjectHead{ID: c.ID, Generation: base.Generation + 1}
+	st.refs[c.ProjectID] = ports.ProjectHead{ID: c.ID, Generation: base.Generation + 1, CreatedAtUs: c.Created}
 	return true, nil
 }
 

@@ -26,7 +26,7 @@ func (s *Store) ProjectWorkspaces(ctx context.Context, project string) ([]string
 }
 
 func (s *Store) ProjectHead(ctx context.Context, project string) (h ports.ProjectHead, err error) {
-	err = s.db.QueryRowContext(ctx, "SELECT project_commit_id,generation FROM project_refs WHERE project_id=? AND ref_name='main'", project).Scan(&h.ID, &h.Generation)
+	err = s.db.QueryRowContext(ctx, "SELECT project_commit_id,generation,updated_at_us FROM project_refs WHERE project_id=? AND ref_name='main'", project).Scan(&h.ID, &h.Generation, &h.CreatedAtUs)
 	if errors.Is(err, sql.ErrNoRows) {
 		return h, nil
 	}

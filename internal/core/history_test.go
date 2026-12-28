@@ -1,11 +1,13 @@
 package core_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/LUOSENGWA/MFGraph/internal/core"
 	"github.com/LUOSENGWA/MFGraph/internal/ports"
+	"github.com/LUOSENGWA/MFGraph/internal/ports/memory"
 )
 
 func TestProjectHistorySelectionAndCursor(t *testing.T) {
@@ -106,4 +108,42 @@ func TestSnapshotPinScopeAndExpiry(t *testing.T) {
 	}
 	e.must(e.svc.Unpin(ctx, alice, pin.ID))
 	e.must(e.svc.Unpin(ctx, alice, pin.ID))
+}
+
+type timelineRace struct {
+	*memory.Store
+	afterHead func()
+}
+
+func (db *timelineRace) ProjectHead(ctx context.Context, project string) (ports.ProjectHead, error) {
+	h, err := db.Store.ProjectHead(ctx, project)
+	if f := db.afterHead; f != nil {
+		db.afterHead = nil
+		f()
+	}
+	return h, err
+}
+
+func TestProjectTimelineUsesObservedHead(t *testing.T) {
+	db := new(timelineRace)
+	e := newEnvStore(t, core.Config{}, func(s *memory.Store) ports.Store { db.Store = s; return db })
+	seed := e.seed(alice)
+	project := seed.ws.Workspace.ProjectID
+	create := func() {
+		_, err := e.svc.CreateProjectCommit(ctx, alice, project, core.ProjectRequest{Auto: true}, "")
+		e.must(err)
+	}
+	for gen := int64(0); gen < 2; gen++ {
+		db.afterHead = create
+		items, h, next, err := e.svc.ProjectTimeline(ctx, alice, project, core.Page{Limit: 1})
+		e.must(err)
+		if h.Generation != gen || next != "" || int64(len(items)) != gen || len(items) > 0 && items[0].ID != h.ID {
+			t.Fatal("page and ref disagree", h, len(items), next)
+		}
+	}
+	items, h, _, err := e.svc.ProjectTimeline(ctx, alice, project, core.Page{})
+	e.must(err)
+	if h.Generation != 2 || len(items) != 2 || items[0].ID != h.ID {
+		t.Fatal(items, h)
+	}
 }

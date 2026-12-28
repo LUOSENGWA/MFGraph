@@ -14,8 +14,9 @@ type ProjectCommit struct {
 }
 
 type ProjectHead struct {
-	ID         string
-	Generation int64
+	ID          string
+	Generation  int64
+	CreatedAtUs int64 // the head commit and its main ref are published together
 }
 
 type Pin struct {

@@ -23,7 +23,7 @@ func testHistory(t *testing.T, s Store) {
 		return s.InsertOperation(ctx, x, op)
 	})
 	head, err := s.ProjectHead(ctx, c.ProjectID)
-	if err != nil || head.Generation != 1 || head.ID != c.ID {
+	if err != nil || head.Generation != 1 || head.ID != c.ID || head.CreatedAtUs != c.Created {
 		t.Fatal(head, err)
 	}
 	got, err := s.ProjectCommit(ctx, c.ProjectID, c.ID)

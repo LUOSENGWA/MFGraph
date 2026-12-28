@@ -169,11 +169,7 @@ func (s *Service) CreateProjectCommit(ctx context.Context, p ports.Principal, pr
 		var parent *string
 		if c.Parent != "" {
 			parent = &c.Parent
-			prev, err := s.d.Store.ProjectCommit(ctx, project, c.Parent)
-			if err != nil {
-				return zero, mapErr(err, "parent")
-			}
-			c.Created = max(c.Created, prev.Created+1)
+			c.Created = max(c.Created, base.CreatedAtUs+1)
 		}
 		ev, err := s.events(p, project, c.Created, eventSpec{kind: ports.EventProjectCommitCreated, key: c.ID, version: int64(len(entries)), data: projectCreatedData{c.ID, parent, len(ids), ids}})
 		if errors.Is(err, errEventTooLarge) {
@@ -244,6 +240,15 @@ func (s *Service) ProjectTimeline(ctx context.Context, p ports.Principal, projec
 	head, err = s.d.Store.ProjectHead(ctx, project)
 	if err != nil {
 		return nil, head, "", mapErr(err, "ref")
+	}
+	// New commits strictly advance the timestamp of main. Bound the
+	// exclusive cursor to the observed ref so a concurrent commit cannot
+	// appear above the head returned with this page.
+	if head.ID == "" {
+		return nil, head, "", nil
+	}
+	if before.SnapshotID == "" || before.CreatedAtUs > head.CreatedAtUs {
+		before = ports.TimelineCursor{SnapshotID: head.ID, CreatedAtUs: head.CreatedAtUs + 1}
 	}
 	items, more, err := s.d.Store.ProjectTimeline(ctx, project, before, limit)
 	if err != nil {
@@ -340,6 +345,9 @@ func (s *Service) ProjectDiff(ctx context.Context, p ports.Principal, project, f
 			out.Removed++
 		case v.From == v.To:
 			v.Change = "unchanged"
+			if _, err := s.projectSnapshot(ctx, nil, project, v.WorkspaceID, v.From); err != nil {
+				return ProjectChanges{}, err
+			}
 			continue
 		default:
 			v.Change = "changed"
