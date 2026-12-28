@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -97,11 +98,69 @@ func requestBody(limit int64) func(http.Handler) http.Handler {
 				WriteError(w, r, NewError(CodeInvalidRequest, "the request body has data after the JSON value", nil))
 				return
 			}
+			if !validHistoryBody(r.Pattern, body) {
+				WriteError(w, r, NewError(CodeInvalidRequest, "expected unique, non-null project or pin fields", nil))
+				return
+			}
 			r.Body = io.NopCloser(bytes.NewReader(body))
 			r.ContentLength = int64(len(body))
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// The generated decoder treats null as omission, ignores unknown keys and
+// accepts repeated keys. In a restore, any of those could widen a selection
+// to the entire project. Validate the shape before decoding typed values.
+func validHistoryBody(pattern string, body []byte) bool {
+	switch pattern {
+	case "POST " + apiBase + "/projects/{project_id}/restore":
+		return historyObject(body, "project_commit_id", "workspaces")
+	case "POST " + apiBase + "/projects/{project_id}/commits":
+		return historyObject(body, "message", "entries", "auto_heads", "parent_commit_id", "expected_generation")
+	case "POST " + apiBase + "/projects/{project_id}/restore-operations/{operation_id}/retry":
+		return historyObject(body, "")
+	case "POST " + apiBase + "/snapshots/{snapshot_id}/pin":
+		return historyObject(body, "reason", "expires_at")
+	}
+	return true
+}
+
+func historyObject(body []byte, required string, optional ...string) bool {
+	d := json.NewDecoder(bytes.NewReader(body))
+	if tok, err := d.Token(); err != nil || tok != json.Delim('{') {
+		return false
+	}
+	seen := map[string]bool{}
+	for d.More() {
+		tok, err := d.Token()
+		key, ok := tok.(string)
+		if err != nil || !ok || key == "" || seen[key] || key != required && !slices.Contains(optional, key) {
+			return false
+		}
+		seen[key] = true
+		if key == "entries" {
+			if tok, err := d.Token(); err != nil || tok != json.Delim('[') {
+				return false
+			}
+			for d.More() {
+				var entry json.RawMessage
+				if d.Decode(&entry) != nil || !historyObject(entry, "workspace_id", "snapshot_id", "branch_id", "ref_name", "project_node_id") {
+					return false
+				}
+			}
+			if tok, err := d.Token(); err != nil || tok != json.Delim(']') {
+				return false
+			}
+			continue
+		}
+		var value json.RawMessage
+		if d.Decode(&value) != nil || bytes.Equal(value, []byte("null")) {
+			return false
+		}
+	}
+	tok, err := d.Token()
+	return err == nil && tok == json.Delim('}') && (required == "" || seen[required])
 }
 
 // encoding/json substitutes U+FFFD for malformed UTF-8 and lone UTF-16

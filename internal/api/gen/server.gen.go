@@ -405,7 +405,8 @@ type DiffEntryChange string
 type Error struct {
 	// Code Stable machine-readable code: invalid_request, unauthenticated,
 	// forbidden, capability_denied, not_found, conflict, idempotency_key_reuse,
-	// upload_expired, blob_missing, precondition_failed,
+	// upload_expired, blob_missing, snapshot_missing, project_ref_conflict,
+	// lock_conflict, stale_fencing, lock_expired, precondition_failed,
 	// quota_exceeded, file_too_large, request_too_large, invalid_path,
 	// unsupported_format, rate_limited, internal, not_implemented,
 	// storage_unavailable, db_unavailable.
@@ -579,7 +580,9 @@ type NewPin struct {
 	//
 	// Example: 2026-11-13T08:30:00.123456Z
 	ExpiresAt *Timestamp `json:"expires_at,omitempty"`
-	Reason    string     `json:"reason"`
+
+	// Reason Nonblank reason, at most 255 UTF-8 bytes.
+	Reason string `json:"reason"`
 }
 
 // NewProjectCommit defines model for NewProjectCommit.
@@ -717,6 +720,7 @@ type Project struct {
 
 // ProjectCommit defines model for ProjectCommit.
 type ProjectCommit struct {
+	// AsOfEventSeq Committed event position after sampling heads. Present only for observed commits.
 	AsOfEventSeq *int64 `json:"as_of_event_seq,omitempty"`
 
 	// Author Actor reference: the identity string of whoever performed an operation
@@ -731,8 +735,10 @@ type ProjectCommit struct {
 	//
 	//
 	// Example: manager
-	Author      ActorRef `json:"author"`
-	Consistency string   `json:"consistency"`
+	Author ActorRef `json:"author"`
+
+	// Consistency Explicit snapshot references (explicit) or sampled branch heads (observed).
+	Consistency string `json:"consistency"`
 
 	// CreatedAt RFC 3339, UTC (`Z`), up to microsecond precision.
 	//
@@ -890,8 +896,10 @@ type RestoreEntry struct {
 	// RestoredSnapshotId ULID, 26 uppercase Crockford base32 characters.
 	//
 	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
-	RestoredSnapshotId *ULID  `json:"restored_snapshot_id,omitempty"`
-	Status             string `json:"status"`
+	RestoredSnapshotId *ULID `json:"restored_snapshot_id,omitempty"`
+
+	// Status One of pending, completed or failed.
+	Status string `json:"status"`
 
 	// TargetSnapshotId ULID, 26 uppercase Crockford base32 characters.
 	//
@@ -927,8 +935,10 @@ type RestoreOperation struct {
 	// ProjectId ULID, 26 uppercase Crockford base32 characters.
 	//
 	// Example: 01JD3X5Q8Z9W2V4T6R8P0N2M4K
-	ProjectId ULID   `json:"project_id"`
-	Status    string `json:"status"`
+	ProjectId ULID `json:"project_id"`
+
+	// Status One of pending, completed, partial or failed.
+	Status string `json:"status"`
 
 	// UpdatedAt RFC 3339, UTC (`Z`), up to microsecond precision.
 	//
@@ -6635,30 +6645,16 @@ func (response DeletePin404JSONResponse) VisitDeletePinResponse(w http.ResponseW
 	return err
 }
 
-type DeletePin409JSONResponse struct{ ConflictJSONResponse }
+type DeletePin503JSONResponse struct{ ServiceUnavailableJSONResponse }
 
-func (response DeletePin409JSONResponse) VisitDeletePinResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type DeletePin410JSONResponse struct{ GoneJSONResponse }
-
-func (response DeletePin410JSONResponse) VisitDeletePinResponse(w http.ResponseWriter) error {
+func (response DeletePin503JSONResponse) VisitDeletePinResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(410)
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -6953,30 +6949,16 @@ func (response ListProjectCommits404JSONResponse) VisitListProjectCommitsRespons
 	return err
 }
 
-type ListProjectCommits409JSONResponse struct{ ConflictJSONResponse }
+type ListProjectCommits503JSONResponse struct{ ServiceUnavailableJSONResponse }
 
-func (response ListProjectCommits409JSONResponse) VisitListProjectCommitsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListProjectCommits410JSONResponse struct{ GoneJSONResponse }
-
-func (response ListProjectCommits410JSONResponse) VisitListProjectCommitsResponse(w http.ResponseWriter) error {
+func (response ListProjectCommits503JSONResponse) VisitListProjectCommitsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(410)
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -7106,6 +7088,50 @@ func (response CreateProjectCommit410JSONResponse) VisitCreateProjectCommitRespo
 	return err
 }
 
+type CreateProjectCommit413JSONResponse struct{ RequestTooLargeJSONResponse }
+
+func (response CreateProjectCommit413JSONResponse) VisitCreateProjectCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateProjectCommit415JSONResponse struct {
+	UnsupportedMediaTypeJSONResponse
+}
+
+func (response CreateProjectCommit415JSONResponse) VisitCreateProjectCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateProjectCommit503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response CreateProjectCommit503JSONResponse) VisitCreateProjectCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateProjectCommitdefaultJSONResponse struct {
 	Body       Error
 	StatusCode int
@@ -7203,30 +7229,16 @@ func (response GetProjectCommit404JSONResponse) VisitGetProjectCommitResponse(w 
 	return err
 }
 
-type GetProjectCommit409JSONResponse struct{ ConflictJSONResponse }
+type GetProjectCommit503JSONResponse struct{ ServiceUnavailableJSONResponse }
 
-func (response GetProjectCommit409JSONResponse) VisitGetProjectCommitResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetProjectCommit410JSONResponse struct{ GoneJSONResponse }
-
-func (response GetProjectCommit410JSONResponse) VisitGetProjectCommitResponse(w http.ResponseWriter) error {
+func (response GetProjectCommit503JSONResponse) VisitGetProjectCommitResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(410)
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -7327,20 +7339,6 @@ func (response GetProjectDiff404JSONResponse) VisitGetProjectDiffResponse(w http
 	return err
 }
 
-type GetProjectDiff409JSONResponse struct{ ConflictJSONResponse }
-
-func (response GetProjectDiff409JSONResponse) VisitGetProjectDiffResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type GetProjectDiff410JSONResponse struct{ GoneJSONResponse }
 
 func (response GetProjectDiff410JSONResponse) VisitGetProjectDiffResponse(w http.ResponseWriter) error {
@@ -7351,6 +7349,37 @@ func (response GetProjectDiff410JSONResponse) VisitGetProjectDiffResponse(w http
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectDiff429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response GetProjectDiff429JSONResponse) VisitGetProjectDiffResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectDiff503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response GetProjectDiff503JSONResponse) VisitGetProjectDiffResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -7480,6 +7509,67 @@ func (response RestoreProject410JSONResponse) VisitRestoreProjectResponse(w http
 	return err
 }
 
+type RestoreProject413JSONResponse struct{ RequestTooLargeJSONResponse }
+
+func (response RestoreProject413JSONResponse) VisitRestoreProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreProject415JSONResponse struct {
+	UnsupportedMediaTypeJSONResponse
+}
+
+func (response RestoreProject415JSONResponse) VisitRestoreProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreProject429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response RestoreProject429JSONResponse) VisitRestoreProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreProject503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response RestoreProject503JSONResponse) VisitRestoreProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RestoreProjectdefaultJSONResponse struct {
 	Body       Error
 	StatusCode int
@@ -7577,30 +7667,16 @@ func (response GetProjectRestore404JSONResponse) VisitGetProjectRestoreResponse(
 	return err
 }
 
-type GetProjectRestore409JSONResponse struct{ ConflictJSONResponse }
+type GetProjectRestore503JSONResponse struct{ ServiceUnavailableJSONResponse }
 
-func (response GetProjectRestore409JSONResponse) VisitGetProjectRestoreResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetProjectRestore410JSONResponse struct{ GoneJSONResponse }
-
-func (response GetProjectRestore410JSONResponse) VisitGetProjectRestoreResponse(w http.ResponseWriter) error {
+func (response GetProjectRestore503JSONResponse) VisitGetProjectRestoreResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(410)
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -7730,6 +7806,37 @@ func (response RetryProjectRestore410JSONResponse) VisitRetryProjectRestoreRespo
 	return err
 }
 
+type RetryProjectRestore429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response RetryProjectRestore429JSONResponse) VisitRetryProjectRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RetryProjectRestore503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response RetryProjectRestore503JSONResponse) VisitRetryProjectRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RetryProjectRestoredefaultJSONResponse struct {
 	Body       Error
 	StatusCode int
@@ -7826,30 +7933,16 @@ func (response GetProjectTimeline404JSONResponse) VisitGetProjectTimelineRespons
 	return err
 }
 
-type GetProjectTimeline409JSONResponse struct{ ConflictJSONResponse }
+type GetProjectTimeline503JSONResponse struct{ ServiceUnavailableJSONResponse }
 
-func (response GetProjectTimeline409JSONResponse) VisitGetProjectTimelineResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetProjectTimeline410JSONResponse struct{ GoneJSONResponse }
-
-func (response GetProjectTimeline410JSONResponse) VisitGetProjectTimelineResponse(w http.ResponseWriter) error {
+func (response GetProjectTimeline503JSONResponse) VisitGetProjectTimelineResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(410)
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -8337,16 +8430,46 @@ func (response PinSnapshot409JSONResponse) VisitPinSnapshotResponse(w http.Respo
 	return err
 }
 
-type PinSnapshot410JSONResponse struct{ GoneJSONResponse }
+type PinSnapshot413JSONResponse struct{ RequestTooLargeJSONResponse }
 
-func (response PinSnapshot410JSONResponse) VisitPinSnapshotResponse(w http.ResponseWriter) error {
+func (response PinSnapshot413JSONResponse) VisitPinSnapshotResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(410)
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PinSnapshot415JSONResponse struct {
+	UnsupportedMediaTypeJSONResponse
+}
+
+func (response PinSnapshot415JSONResponse) VisitPinSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PinSnapshot503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response PinSnapshot503JSONResponse) VisitPinSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -8447,30 +8570,16 @@ func (response ListPins404JSONResponse) VisitListPinsResponse(w http.ResponseWri
 	return err
 }
 
-type ListPins409JSONResponse struct{ ConflictJSONResponse }
+type ListPins503JSONResponse struct{ ServiceUnavailableJSONResponse }
 
-func (response ListPins409JSONResponse) VisitListPinsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListPins410JSONResponse struct{ GoneJSONResponse }
-
-func (response ListPins410JSONResponse) VisitListPinsResponse(w http.ResponseWriter) error {
+func (response ListPins503JSONResponse) VisitListPinsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(410)
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }

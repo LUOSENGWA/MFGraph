@@ -114,7 +114,7 @@ func TestOpenAPIConventions(t *testing.T) {
 				t.Errorf("%s: POST without Idempotency-Key", key)
 			}
 			switch op.OperationID {
-			case "createCommit", "restoreSnapshot", "completeUpload", "createSnapshot":
+			case "createCommit", "restoreSnapshot", "completeUpload", "createSnapshot", "restoreProject", "retryProjectRestore":
 				for _, name := range []string{"X-MFGraph-Lock-Id", "X-MFGraph-Fencing-Token"} {
 					if p := params["header:"+name]; p == nil || p.Required {
 						t.Errorf("%s must accept optional %s", key, name)

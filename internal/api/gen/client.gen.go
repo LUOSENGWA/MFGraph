@@ -203,8 +203,10 @@ type ClientInterface interface {
 
 	// DeletePin Release a pin
 	//
+	// Release a pin. Its owner needs write access. Other actors need admin.
+	// An authorized repeated release also returns 204.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable.
 	//
 	// Corresponds with DELETE /api/v1/pins/{pin_id} (the `DeletePin` operationId).
 	DeletePin(ctx context.Context, pinId PinId, params *DeletePinParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -250,16 +252,24 @@ type ClientInterface interface {
 
 	// ListProjectCommits List project versions
 	//
+	// List commits newest first, including workspace and snapshot IDs.
+	// The next cursor continues at a commit boundary, as on the timeline.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable.
 	//
 	// Corresponds with GET /api/v1/projects/{project_id}/commits (the `ListProjectCommits` operationId).
 	ListProjectCommits(ctx context.Context, projectId ProjectId, params *ListProjectCommitsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateProjectCommitWithBody Record a set of workspace snapshots
 	//
+	// Record immutable references without moving workspace heads. Requires read
+	// and write on the project and read access to every included workspace.
+	// Use explicit snapshots or sample branch heads with auto_heads. Omitting
+	// entries in that mode selects all active workspaces. The parent and
+	// expected_generation constrain the main project ref. Its initial generation
+	// is zero. A competing writer returns 409 project_ref_conflict.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, project_ref_conflict, snapshot_missing, idempotency_key_reuse.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -268,8 +278,14 @@ type ClientInterface interface {
 
 	// CreateProjectCommit Record a set of workspace snapshots
 	//
+	// Record immutable references without moving workspace heads. Requires read
+	// and write on the project and read access to every included workspace.
+	// Use explicit snapshots or sample branch heads with auto_heads. Omitting
+	// entries in that mode selects all active workspaces. The parent and
+	// expected_generation constrain the main project ref. Its initial generation
+	// is zero. A competing writer returns 409 project_ref_conflict.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, project_ref_conflict, snapshot_missing, idempotency_key_reuse.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -278,24 +294,35 @@ type ClientInterface interface {
 
 	// GetProjectCommit Read a project version
 	//
+	// Read a commit with full entries after checking every member workspace.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable.
 	//
 	// Corresponds with GET /api/v1/projects/{project_id}/commits/{commit_id} (the `GetProjectCommit` operationId).
 	GetProjectCommit(ctx context.Context, projectId ProjectId, commitId CommitId, params *GetProjectCommitParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetProjectDiff Compare project versions
 	//
+	// Return a workspace summary and file metadata. The limit applies to all
+	// file changes combined. Truncation never drops a workspace summary.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, snapshot_missing, blob_missing, rate_limited, storage_unavailable.
 	//
 	// Corresponds with GET /api/v1/projects/{project_id}/diff (the `GetProjectDiff` operationId).
 	GetProjectDiff(ctx context.Context, projectId ProjectId, params *GetProjectDiffParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RestoreProjectWithBody Restore selected workspaces
 	//
+	// Require read and write access to every selected workspace before creating
+	// an operation. Omit workspaces to select all entries. An empty, duplicate
+	// or null selection is invalid. Each workspace publishes its pre-restore
+	// snapshot, new head and result together. The project ref stays fixed.
+	// A 200 response can report failed or partial. Inspect the entries for
+	// conflict, lock_conflict, stale_fencing, lock_expired, snapshot_missing,
+	// blob_missing or backend errors. Both proof headers apply to one workspace.
+	// Repeat the same key and body to resume interrupted work.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, stale_fencing, idempotency_key_reuse, rate_limited.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -304,8 +331,16 @@ type ClientInterface interface {
 
 	// RestoreProject Restore selected workspaces
 	//
+	// Require read and write access to every selected workspace before creating
+	// an operation. Omit workspaces to select all entries. An empty, duplicate
+	// or null selection is invalid. Each workspace publishes its pre-restore
+	// snapshot, new head and result together. The project ref stays fixed.
+	// A 200 response can report failed or partial. Inspect the entries for
+	// conflict, lock_conflict, stale_fencing, lock_expired, snapshot_missing,
+	// blob_missing or backend errors. Both proof headers apply to one workspace.
+	// Repeat the same key and body to resume interrupted work.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, stale_fencing, idempotency_key_reuse, rate_limited.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -314,24 +349,33 @@ type ClientInterface interface {
 
 	// GetProjectRestore Read restore results
 	//
+	// Read persisted workspace results after checking every member workspace.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable.
 	//
 	// Corresponds with GET /api/v1/projects/{project_id}/restore-operations/{operation_id} (the `GetProjectRestore` operationId).
 	GetProjectRestore(ctx context.Context, projectId ProjectId, operationId OperationId, params *GetProjectRestoreParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RetryProjectRestore Retry failed workspaces
 	//
+	// Send no body. Resume an interrupted attempt or retry only failed entries
+	// against fresh branch generations. Completed entries are never repeated.
+	// Both proof headers apply to one workspace. Inspect the 200 response for
+	// per-entry conflict, lock_conflict, stale_fencing, lock_expired,
+	// snapshot_missing, blob_missing or backend errors.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, stale_fencing, idempotency_key_reuse, rate_limited.
 	//
 	// Corresponds with POST /api/v1/projects/{project_id}/restore-operations/{operation_id}/retry (the `RetryProjectRestore` operationId).
 	RetryProjectRestore(ctx context.Context, projectId ProjectId, operationId OperationId, params *RetryProjectRestoreParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetProjectTimeline Read project history
 	//
+	// List project commits newest first with workspace and snapshot IDs.
+	// A page may end early to keep a large set of entries together.
+	// Use next_cursor until it is absent.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable.
 	//
 	// Corresponds with GET /api/v1/projects/{project_id}/timeline (the `GetProjectTimeline` operationId).
 	GetProjectTimeline(ctx context.Context, projectId ProjectId, params *GetProjectTimelineParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -383,8 +427,10 @@ type ClientInterface interface {
 
 	// PinSnapshotWithBody Retain a snapshot
 	//
+	// Retain a snapshot with a reason and optional future expiry. Requires
+	// workspace write access. A pin grants no additional access.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, idempotency_key_reuse, storage_unavailable.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -393,8 +439,10 @@ type ClientInterface interface {
 
 	// PinSnapshot Retain a snapshot
 	//
+	// Retain a snapshot with a reason and optional future expiry. Requires
+	// workspace write access. A pin grants no additional access.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, idempotency_key_reuse, storage_unavailable.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -403,8 +451,9 @@ type ClientInterface interface {
 
 	// ListPins List active pins
 	//
+	// List active, unexpired pins for a readable snapshot.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, storage_unavailable.
 	//
 	// Corresponds with GET /api/v1/snapshots/{snapshot_id}/pins (the `ListPins` operationId).
 	ListPins(ctx context.Context, snapshotId SnapshotId, params *ListPinsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1161,8 +1210,10 @@ func (c *Client) UploadObjectWithBody(ctx context.Context, workspaceId Workspace
 
 // DeletePin Release a pin
 //
+// Release a pin. Its owner needs write access. Other actors need admin.
+// An authorized repeated release also returns 204.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable.
 //
 // Corresponds with DELETE /api/v1/pins/{pin_id} (the `DeletePin` operationId).
 func (c *Client) DeletePin(ctx context.Context, pinId PinId, params *DeletePinParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1248,8 +1299,10 @@ func (c *Client) GetProject(ctx context.Context, projectId ProjectId, params *Ge
 
 // ListProjectCommits List project versions
 //
+// List commits newest first, including workspace and snapshot IDs.
+// The next cursor continues at a commit boundary, as on the timeline.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable.
 //
 // Corresponds with GET /api/v1/projects/{project_id}/commits (the `ListProjectCommits` operationId).
 func (c *Client) ListProjectCommits(ctx context.Context, projectId ProjectId, params *ListProjectCommitsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1266,8 +1319,14 @@ func (c *Client) ListProjectCommits(ctx context.Context, projectId ProjectId, pa
 
 // CreateProjectCommitWithBody Record a set of workspace snapshots
 //
+// Record immutable references without moving workspace heads. Requires read
+// and write on the project and read access to every included workspace.
+// Use explicit snapshots or sample branch heads with auto_heads. Omitting
+// entries in that mode selects all active workspaces. The parent and
+// expected_generation constrain the main project ref. Its initial generation
+// is zero. A competing writer returns 409 project_ref_conflict.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, project_ref_conflict, snapshot_missing, idempotency_key_reuse.
 //
 // Takes any type of body and a specified content type.
 //
@@ -1286,8 +1345,14 @@ func (c *Client) CreateProjectCommitWithBody(ctx context.Context, projectId Proj
 
 // CreateProjectCommit Record a set of workspace snapshots
 //
+// Record immutable references without moving workspace heads. Requires read
+// and write on the project and read access to every included workspace.
+// Use explicit snapshots or sample branch heads with auto_heads. Omitting
+// entries in that mode selects all active workspaces. The parent and
+// expected_generation constrain the main project ref. Its initial generation
+// is zero. A competing writer returns 409 project_ref_conflict.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, project_ref_conflict, snapshot_missing, idempotency_key_reuse.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -1306,8 +1371,9 @@ func (c *Client) CreateProjectCommit(ctx context.Context, projectId ProjectId, p
 
 // GetProjectCommit Read a project version
 //
+// Read a commit with full entries after checking every member workspace.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable.
 //
 // Corresponds with GET /api/v1/projects/{project_id}/commits/{commit_id} (the `GetProjectCommit` operationId).
 func (c *Client) GetProjectCommit(ctx context.Context, projectId ProjectId, commitId CommitId, params *GetProjectCommitParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1324,8 +1390,10 @@ func (c *Client) GetProjectCommit(ctx context.Context, projectId ProjectId, comm
 
 // GetProjectDiff Compare project versions
 //
+// Return a workspace summary and file metadata. The limit applies to all
+// file changes combined. Truncation never drops a workspace summary.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, snapshot_missing, blob_missing, rate_limited, storage_unavailable.
 //
 // Corresponds with GET /api/v1/projects/{project_id}/diff (the `GetProjectDiff` operationId).
 func (c *Client) GetProjectDiff(ctx context.Context, projectId ProjectId, params *GetProjectDiffParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1342,8 +1410,16 @@ func (c *Client) GetProjectDiff(ctx context.Context, projectId ProjectId, params
 
 // RestoreProjectWithBody Restore selected workspaces
 //
+// Require read and write access to every selected workspace before creating
+// an operation. Omit workspaces to select all entries. An empty, duplicate
+// or null selection is invalid. Each workspace publishes its pre-restore
+// snapshot, new head and result together. The project ref stays fixed.
+// A 200 response can report failed or partial. Inspect the entries for
+// conflict, lock_conflict, stale_fencing, lock_expired, snapshot_missing,
+// blob_missing or backend errors. Both proof headers apply to one workspace.
+// Repeat the same key and body to resume interrupted work.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, stale_fencing, idempotency_key_reuse, rate_limited.
 //
 // Takes any type of body and a specified content type.
 //
@@ -1362,8 +1438,16 @@ func (c *Client) RestoreProjectWithBody(ctx context.Context, projectId ProjectId
 
 // RestoreProject Restore selected workspaces
 //
+// Require read and write access to every selected workspace before creating
+// an operation. Omit workspaces to select all entries. An empty, duplicate
+// or null selection is invalid. Each workspace publishes its pre-restore
+// snapshot, new head and result together. The project ref stays fixed.
+// A 200 response can report failed or partial. Inspect the entries for
+// conflict, lock_conflict, stale_fencing, lock_expired, snapshot_missing,
+// blob_missing or backend errors. Both proof headers apply to one workspace.
+// Repeat the same key and body to resume interrupted work.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, stale_fencing, idempotency_key_reuse, rate_limited.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -1382,8 +1466,9 @@ func (c *Client) RestoreProject(ctx context.Context, projectId ProjectId, params
 
 // GetProjectRestore Read restore results
 //
+// Read persisted workspace results after checking every member workspace.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable.
 //
 // Corresponds with GET /api/v1/projects/{project_id}/restore-operations/{operation_id} (the `GetProjectRestore` operationId).
 func (c *Client) GetProjectRestore(ctx context.Context, projectId ProjectId, operationId OperationId, params *GetProjectRestoreParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1400,8 +1485,13 @@ func (c *Client) GetProjectRestore(ctx context.Context, projectId ProjectId, ope
 
 // RetryProjectRestore Retry failed workspaces
 //
+// Send no body. Resume an interrupted attempt or retry only failed entries
+// against fresh branch generations. Completed entries are never repeated.
+// Both proof headers apply to one workspace. Inspect the 200 response for
+// per-entry conflict, lock_conflict, stale_fencing, lock_expired,
+// snapshot_missing, blob_missing or backend errors.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, stale_fencing, idempotency_key_reuse, rate_limited.
 //
 // Corresponds with POST /api/v1/projects/{project_id}/restore-operations/{operation_id}/retry (the `RetryProjectRestore` operationId).
 func (c *Client) RetryProjectRestore(ctx context.Context, projectId ProjectId, operationId OperationId, params *RetryProjectRestoreParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1418,8 +1508,11 @@ func (c *Client) RetryProjectRestore(ctx context.Context, projectId ProjectId, o
 
 // GetProjectTimeline Read project history
 //
+// List project commits newest first with workspace and snapshot IDs.
+// A page may end early to keep a large set of entries together.
+// Use next_cursor until it is absent.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable.
 //
 // Corresponds with GET /api/v1/projects/{project_id}/timeline (the `GetProjectTimeline` operationId).
 func (c *Client) GetProjectTimeline(ctx context.Context, projectId ProjectId, params *GetProjectTimelineParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1511,8 +1604,10 @@ func (c *Client) GetSnapshotFile(ctx context.Context, snapshotId SnapshotId, par
 
 // PinSnapshotWithBody Retain a snapshot
 //
+// Retain a snapshot with a reason and optional future expiry. Requires
+// workspace write access. A pin grants no additional access.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, idempotency_key_reuse, storage_unavailable.
 //
 // Takes any type of body and a specified content type.
 //
@@ -1531,8 +1626,10 @@ func (c *Client) PinSnapshotWithBody(ctx context.Context, snapshotId SnapshotId,
 
 // PinSnapshot Retain a snapshot
 //
+// Retain a snapshot with a reason and optional future expiry. Requires
+// workspace write access. A pin grants no additional access.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, idempotency_key_reuse, storage_unavailable.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -1551,8 +1648,9 @@ func (c *Client) PinSnapshot(ctx context.Context, snapshotId SnapshotId, params 
 
 // ListPins List active pins
 //
+// List active, unexpired pins for a readable snapshot.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, storage_unavailable.
 //
 // Corresponds with GET /api/v1/snapshots/{snapshot_id}/pins (the `ListPins` operationId).
 func (c *Client) ListPins(ctx context.Context, snapshotId SnapshotId, params *ListPinsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -6043,8 +6141,10 @@ type ClientWithResponsesInterface interface {
 
 	// DeletePinWithResponse Release a pin
 	//
+	// Release a pin. Its owner needs write access. Other actors need admin.
+	// An authorized repeated release also returns 204.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -6094,8 +6194,10 @@ type ClientWithResponsesInterface interface {
 
 	// ListProjectCommitsWithResponse List project versions
 	//
+	// List commits newest first, including workspace and snapshot IDs.
+	// The next cursor continues at a commit boundary, as on the timeline.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -6104,8 +6206,14 @@ type ClientWithResponsesInterface interface {
 
 	// CreateProjectCommitWithBodyWithResponse Record a set of workspace snapshots
 	//
+	// Record immutable references without moving workspace heads. Requires read
+	// and write on the project and read access to every included workspace.
+	// Use explicit snapshots or sample branch heads with auto_heads. Omitting
+	// entries in that mode selects all active workspaces. The parent and
+	// expected_generation constrain the main project ref. Its initial generation
+	// is zero. A competing writer returns 409 project_ref_conflict.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, project_ref_conflict, snapshot_missing, idempotency_key_reuse.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6114,8 +6222,14 @@ type ClientWithResponsesInterface interface {
 
 	// CreateProjectCommitWithResponse Record a set of workspace snapshots
 	//
+	// Record immutable references without moving workspace heads. Requires read
+	// and write on the project and read access to every included workspace.
+	// Use explicit snapshots or sample branch heads with auto_heads. Omitting
+	// entries in that mode selects all active workspaces. The parent and
+	// expected_generation constrain the main project ref. Its initial generation
+	// is zero. A competing writer returns 409 project_ref_conflict.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, project_ref_conflict, snapshot_missing, idempotency_key_reuse.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6124,8 +6238,9 @@ type ClientWithResponsesInterface interface {
 
 	// GetProjectCommitWithResponse Read a project version
 	//
+	// Read a commit with full entries after checking every member workspace.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -6134,8 +6249,10 @@ type ClientWithResponsesInterface interface {
 
 	// GetProjectDiffWithResponse Compare project versions
 	//
+	// Return a workspace summary and file metadata. The limit applies to all
+	// file changes combined. Truncation never drops a workspace summary.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, snapshot_missing, blob_missing, rate_limited, storage_unavailable.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -6144,8 +6261,16 @@ type ClientWithResponsesInterface interface {
 
 	// RestoreProjectWithBodyWithResponse Restore selected workspaces
 	//
+	// Require read and write access to every selected workspace before creating
+	// an operation. Omit workspaces to select all entries. An empty, duplicate
+	// or null selection is invalid. Each workspace publishes its pre-restore
+	// snapshot, new head and result together. The project ref stays fixed.
+	// A 200 response can report failed or partial. Inspect the entries for
+	// conflict, lock_conflict, stale_fencing, lock_expired, snapshot_missing,
+	// blob_missing or backend errors. Both proof headers apply to one workspace.
+	// Repeat the same key and body to resume interrupted work.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, stale_fencing, idempotency_key_reuse, rate_limited.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6154,8 +6279,16 @@ type ClientWithResponsesInterface interface {
 
 	// RestoreProjectWithResponse Restore selected workspaces
 	//
+	// Require read and write access to every selected workspace before creating
+	// an operation. Omit workspaces to select all entries. An empty, duplicate
+	// or null selection is invalid. Each workspace publishes its pre-restore
+	// snapshot, new head and result together. The project ref stays fixed.
+	// A 200 response can report failed or partial. Inspect the entries for
+	// conflict, lock_conflict, stale_fencing, lock_expired, snapshot_missing,
+	// blob_missing or backend errors. Both proof headers apply to one workspace.
+	// Repeat the same key and body to resume interrupted work.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, stale_fencing, idempotency_key_reuse, rate_limited.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6164,8 +6297,9 @@ type ClientWithResponsesInterface interface {
 
 	// GetProjectRestoreWithResponse Read restore results
 	//
+	// Read persisted workspace results after checking every member workspace.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -6174,8 +6308,13 @@ type ClientWithResponsesInterface interface {
 
 	// RetryProjectRestoreWithResponse Retry failed workspaces
 	//
+	// Send no body. Resume an interrupted attempt or retry only failed entries
+	// against fresh branch generations. Completed entries are never repeated.
+	// Both proof headers apply to one workspace. Inspect the 200 response for
+	// per-entry conflict, lock_conflict, stale_fencing, lock_expired,
+	// snapshot_missing, blob_missing or backend errors.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, stale_fencing, idempotency_key_reuse, rate_limited.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -6184,8 +6323,11 @@ type ClientWithResponsesInterface interface {
 
 	// GetProjectTimelineWithResponse Read project history
 	//
+	// List project commits newest first with workspace and snapshot IDs.
+	// A page may end early to keep a large set of entries together.
+	// Use next_cursor until it is absent.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -6245,8 +6387,10 @@ type ClientWithResponsesInterface interface {
 
 	// PinSnapshotWithBodyWithResponse Retain a snapshot
 	//
+	// Retain a snapshot with a reason and optional future expiry. Requires
+	// workspace write access. A pin grants no additional access.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, idempotency_key_reuse, storage_unavailable.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6255,8 +6399,10 @@ type ClientWithResponsesInterface interface {
 
 	// PinSnapshotWithResponse Retain a snapshot
 	//
+	// Retain a snapshot with a reason and optional future expiry. Requires
+	// workspace write access. A pin grants no additional access.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, idempotency_key_reuse, storage_unavailable.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6265,8 +6411,9 @@ type ClientWithResponsesInterface interface {
 
 	// ListPinsWithResponse List active pins
 	//
+	// List active, unexpired pins for a readable snapshot.
 	// Errors: invalid_request, unauthenticated, capability_denied, not_found,
-	// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+	// db_unavailable, storage_unavailable.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -7461,10 +7608,8 @@ type DeletePinResponse struct {
 	JSON403 *Forbidden
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
-	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *Conflict
-	// JSON410 the response for an HTTP 410 `application/json` response
-	JSON410 *Gone
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
 }
@@ -7489,14 +7634,9 @@ func (r DeletePinResponse) GetJSON404() *NotFound {
 	return r.JSON404
 }
 
-// GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r DeletePinResponse) GetJSON409() *Conflict {
-	return r.JSON409
-}
-
-// GetJSON410 returns the response for an HTTP 410 `application/json` response
-func (r DeletePinResponse) GetJSON410() *Gone {
-	return r.JSON410
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r DeletePinResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -7698,10 +7838,8 @@ type ListProjectCommitsResponse struct {
 	JSON403 *Forbidden
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
-	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *Conflict
-	// JSON410 the response for an HTTP 410 `application/json` response
-	JSON410 *Gone
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
 }
@@ -7731,14 +7869,9 @@ func (r ListProjectCommitsResponse) GetJSON404() *NotFound {
 	return r.JSON404
 }
 
-// GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r ListProjectCommitsResponse) GetJSON409() *Conflict {
-	return r.JSON409
-}
-
-// GetJSON410 returns the response for an HTTP 410 `application/json` response
-func (r ListProjectCommitsResponse) GetJSON410() *Gone {
-	return r.JSON410
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ListProjectCommitsResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -7792,6 +7925,12 @@ type CreateProjectCommitResponse struct {
 	JSON409 *Conflict
 	// JSON410 the response for an HTTP 410 `application/json` response
 	JSON410 *Gone
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *RequestTooLarge
+	// JSON415 the response for an HTTP 415 `application/json` response
+	JSON415 *UnsupportedMediaType
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
 }
@@ -7829,6 +7968,21 @@ func (r CreateProjectCommitResponse) GetJSON409() *Conflict {
 // GetJSON410 returns the response for an HTTP 410 `application/json` response
 func (r CreateProjectCommitResponse) GetJSON410() *Gone {
 	return r.JSON410
+}
+
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r CreateProjectCommitResponse) GetJSON413() *RequestTooLarge {
+	return r.JSON413
+}
+
+// GetJSON415 returns the response for an HTTP 415 `application/json` response
+func (r CreateProjectCommitResponse) GetJSON415() *UnsupportedMediaType {
+	return r.JSON415
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r CreateProjectCommitResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -7878,10 +8032,8 @@ type GetProjectCommitResponse struct {
 	JSON403 *Forbidden
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
-	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *Conflict
-	// JSON410 the response for an HTTP 410 `application/json` response
-	JSON410 *Gone
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
 }
@@ -7911,14 +8063,9 @@ func (r GetProjectCommitResponse) GetJSON404() *NotFound {
 	return r.JSON404
 }
 
-// GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r GetProjectCommitResponse) GetJSON409() *Conflict {
-	return r.JSON409
-}
-
-// GetJSON410 returns the response for an HTTP 410 `application/json` response
-func (r GetProjectCommitResponse) GetJSON410() *Gone {
-	return r.JSON410
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetProjectCommitResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -7955,6 +8102,11 @@ func (r GetProjectCommitResponse) ContentType() string {
 	return ""
 }
 
+// GetProjectDiffResponse429Headers the declared response headers of an HTTP 429 response for GetProjectDiff
+type GetProjectDiffResponse429Headers struct {
+	RetryAfter *int
+}
+
 type GetProjectDiffResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -7968,12 +8120,16 @@ type GetProjectDiffResponse struct {
 	JSON403 *Forbidden
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
-	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *Conflict
 	// JSON410 the response for an HTTP 410 `application/json` response
 	JSON410 *Gone
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *RateLimited
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *GetProjectDiffResponse429Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -8001,14 +8157,19 @@ func (r GetProjectDiffResponse) GetJSON404() *NotFound {
 	return r.JSON404
 }
 
-// GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r GetProjectDiffResponse) GetJSON409() *Conflict {
-	return r.JSON409
-}
-
 // GetJSON410 returns the response for an HTTP 410 `application/json` response
 func (r GetProjectDiffResponse) GetJSON410() *Gone {
 	return r.JSON410
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r GetProjectDiffResponse) GetJSON429() *RateLimited {
+	return r.JSON429
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetProjectDiffResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -8045,6 +8206,11 @@ func (r GetProjectDiffResponse) ContentType() string {
 	return ""
 }
 
+// RestoreProjectResponse429Headers the declared response headers of an HTTP 429 response for RestoreProject
+type RestoreProjectResponse429Headers struct {
+	RetryAfter *int
+}
+
 type RestoreProjectResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -8062,8 +8228,18 @@ type RestoreProjectResponse struct {
 	JSON409 *Conflict
 	// JSON410 the response for an HTTP 410 `application/json` response
 	JSON410 *Gone
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *RequestTooLarge
+	// JSON415 the response for an HTTP 415 `application/json` response
+	JSON415 *UnsupportedMediaType
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *RateLimited
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *RestoreProjectResponse429Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -8099,6 +8275,26 @@ func (r RestoreProjectResponse) GetJSON409() *Conflict {
 // GetJSON410 returns the response for an HTTP 410 `application/json` response
 func (r RestoreProjectResponse) GetJSON410() *Gone {
 	return r.JSON410
+}
+
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r RestoreProjectResponse) GetJSON413() *RequestTooLarge {
+	return r.JSON413
+}
+
+// GetJSON415 returns the response for an HTTP 415 `application/json` response
+func (r RestoreProjectResponse) GetJSON415() *UnsupportedMediaType {
+	return r.JSON415
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r RestoreProjectResponse) GetJSON429() *RateLimited {
+	return r.JSON429
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r RestoreProjectResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -8148,10 +8344,8 @@ type GetProjectRestoreResponse struct {
 	JSON403 *Forbidden
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
-	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *Conflict
-	// JSON410 the response for an HTTP 410 `application/json` response
-	JSON410 *Gone
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
 }
@@ -8181,14 +8375,9 @@ func (r GetProjectRestoreResponse) GetJSON404() *NotFound {
 	return r.JSON404
 }
 
-// GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r GetProjectRestoreResponse) GetJSON409() *Conflict {
-	return r.JSON409
-}
-
-// GetJSON410 returns the response for an HTTP 410 `application/json` response
-func (r GetProjectRestoreResponse) GetJSON410() *Gone {
-	return r.JSON410
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetProjectRestoreResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -8225,6 +8414,11 @@ func (r GetProjectRestoreResponse) ContentType() string {
 	return ""
 }
 
+// RetryProjectRestoreResponse429Headers the declared response headers of an HTTP 429 response for RetryProjectRestore
+type RetryProjectRestoreResponse429Headers struct {
+	RetryAfter *int
+}
+
 type RetryProjectRestoreResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -8242,8 +8436,14 @@ type RetryProjectRestoreResponse struct {
 	JSON409 *Conflict
 	// JSON410 the response for an HTTP 410 `application/json` response
 	JSON410 *Gone
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *RateLimited
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *RetryProjectRestoreResponse429Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -8279,6 +8479,16 @@ func (r RetryProjectRestoreResponse) GetJSON409() *Conflict {
 // GetJSON410 returns the response for an HTTP 410 `application/json` response
 func (r RetryProjectRestoreResponse) GetJSON410() *Gone {
 	return r.JSON410
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r RetryProjectRestoreResponse) GetJSON429() *RateLimited {
+	return r.JSON429
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r RetryProjectRestoreResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -8328,10 +8538,8 @@ type GetProjectTimelineResponse struct {
 	JSON403 *Forbidden
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
-	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *Conflict
-	// JSON410 the response for an HTTP 410 `application/json` response
-	JSON410 *Gone
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
 }
@@ -8361,14 +8569,9 @@ func (r GetProjectTimelineResponse) GetJSON404() *NotFound {
 	return r.JSON404
 }
 
-// GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r GetProjectTimelineResponse) GetJSON409() *Conflict {
-	return r.JSON409
-}
-
-// GetJSON410 returns the response for an HTTP 410 `application/json` response
-func (r GetProjectTimelineResponse) GetJSON410() *Gone {
-	return r.JSON410
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetProjectTimelineResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -8669,8 +8872,12 @@ type PinSnapshotResponse struct {
 	JSON404 *NotFound
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *Conflict
-	// JSON410 the response for an HTTP 410 `application/json` response
-	JSON410 *Gone
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *RequestTooLarge
+	// JSON415 the response for an HTTP 415 `application/json` response
+	JSON415 *UnsupportedMediaType
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
 }
@@ -8705,9 +8912,19 @@ func (r PinSnapshotResponse) GetJSON409() *Conflict {
 	return r.JSON409
 }
 
-// GetJSON410 returns the response for an HTTP 410 `application/json` response
-func (r PinSnapshotResponse) GetJSON410() *Gone {
-	return r.JSON410
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r PinSnapshotResponse) GetJSON413() *RequestTooLarge {
+	return r.JSON413
+}
+
+// GetJSON415 returns the response for an HTTP 415 `application/json` response
+func (r PinSnapshotResponse) GetJSON415() *UnsupportedMediaType {
+	return r.JSON415
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r PinSnapshotResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -8757,10 +8974,8 @@ type ListPinsResponse struct {
 	JSON403 *Forbidden
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
-	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *Conflict
-	// JSON410 the response for an HTTP 410 `application/json` response
-	JSON410 *Gone
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ServiceUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
 }
@@ -8790,14 +9005,9 @@ func (r ListPinsResponse) GetJSON404() *NotFound {
 	return r.JSON404
 }
 
-// GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r ListPinsResponse) GetJSON409() *Conflict {
-	return r.JSON409
-}
-
-// GetJSON410 returns the response for an HTTP 410 `application/json` response
-func (r ListPinsResponse) GetJSON410() *Gone {
-	return r.JSON410
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ListPinsResponse) GetJSON503() *ServiceUnavailable {
+	return r.JSON503
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -11603,8 +11813,10 @@ func (c *ClientWithResponses) UploadObjectWithBodyWithResponse(ctx context.Conte
 
 // DeletePinWithResponse Release a pin
 //
+// Release a pin. Its owner needs write access. Other actors need admin.
+// An authorized repeated release also returns 204.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -11678,8 +11890,10 @@ func (c *ClientWithResponses) GetProjectWithResponse(ctx context.Context, projec
 
 // ListProjectCommitsWithResponse List project versions
 //
+// List commits newest first, including workspace and snapshot IDs.
+// The next cursor continues at a commit boundary, as on the timeline.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -11694,8 +11908,14 @@ func (c *ClientWithResponses) ListProjectCommitsWithResponse(ctx context.Context
 
 // CreateProjectCommitWithBodyWithResponse Record a set of workspace snapshots
 //
+// Record immutable references without moving workspace heads. Requires read
+// and write on the project and read access to every included workspace.
+// Use explicit snapshots or sample branch heads with auto_heads. Omitting
+// entries in that mode selects all active workspaces. The parent and
+// expected_generation constrain the main project ref. Its initial generation
+// is zero. A competing writer returns 409 project_ref_conflict.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, project_ref_conflict, snapshot_missing, idempotency_key_reuse.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -11710,8 +11930,14 @@ func (c *ClientWithResponses) CreateProjectCommitWithBodyWithResponse(ctx contex
 
 // CreateProjectCommitWithResponse Record a set of workspace snapshots
 //
+// Record immutable references without moving workspace heads. Requires read
+// and write on the project and read access to every included workspace.
+// Use explicit snapshots or sample branch heads with auto_heads. Omitting
+// entries in that mode selects all active workspaces. The parent and
+// expected_generation constrain the main project ref. Its initial generation
+// is zero. A competing writer returns 409 project_ref_conflict.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, project_ref_conflict, snapshot_missing, idempotency_key_reuse.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -11726,8 +11952,9 @@ func (c *ClientWithResponses) CreateProjectCommitWithResponse(ctx context.Contex
 
 // GetProjectCommitWithResponse Read a project version
 //
+// Read a commit with full entries after checking every member workspace.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -11742,8 +11969,10 @@ func (c *ClientWithResponses) GetProjectCommitWithResponse(ctx context.Context, 
 
 // GetProjectDiffWithResponse Compare project versions
 //
+// Return a workspace summary and file metadata. The limit applies to all
+// file changes combined. Truncation never drops a workspace summary.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, snapshot_missing, blob_missing, rate_limited, storage_unavailable.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -11758,8 +11987,16 @@ func (c *ClientWithResponses) GetProjectDiffWithResponse(ctx context.Context, pr
 
 // RestoreProjectWithBodyWithResponse Restore selected workspaces
 //
+// Require read and write access to every selected workspace before creating
+// an operation. Omit workspaces to select all entries. An empty, duplicate
+// or null selection is invalid. Each workspace publishes its pre-restore
+// snapshot, new head and result together. The project ref stays fixed.
+// A 200 response can report failed or partial. Inspect the entries for
+// conflict, lock_conflict, stale_fencing, lock_expired, snapshot_missing,
+// blob_missing or backend errors. Both proof headers apply to one workspace.
+// Repeat the same key and body to resume interrupted work.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, stale_fencing, idempotency_key_reuse, rate_limited.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -11774,8 +12011,16 @@ func (c *ClientWithResponses) RestoreProjectWithBodyWithResponse(ctx context.Con
 
 // RestoreProjectWithResponse Restore selected workspaces
 //
+// Require read and write access to every selected workspace before creating
+// an operation. Omit workspaces to select all entries. An empty, duplicate
+// or null selection is invalid. Each workspace publishes its pre-restore
+// snapshot, new head and result together. The project ref stays fixed.
+// A 200 response can report failed or partial. Inspect the entries for
+// conflict, lock_conflict, stale_fencing, lock_expired, snapshot_missing,
+// blob_missing or backend errors. Both proof headers apply to one workspace.
+// Repeat the same key and body to resume interrupted work.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, stale_fencing, idempotency_key_reuse, rate_limited.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -11790,8 +12035,9 @@ func (c *ClientWithResponses) RestoreProjectWithResponse(ctx context.Context, pr
 
 // GetProjectRestoreWithResponse Read restore results
 //
+// Read persisted workspace results after checking every member workspace.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -11806,8 +12052,13 @@ func (c *ClientWithResponses) GetProjectRestoreWithResponse(ctx context.Context,
 
 // RetryProjectRestoreWithResponse Retry failed workspaces
 //
+// Send no body. Resume an interrupted attempt or retry only failed entries
+// against fresh branch generations. Completed entries are never repeated.
+// Both proof headers apply to one workspace. Inspect the 200 response for
+// per-entry conflict, lock_conflict, stale_fencing, lock_expired,
+// snapshot_missing, blob_missing or backend errors.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, stale_fencing, idempotency_key_reuse, rate_limited.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -11822,8 +12073,11 @@ func (c *ClientWithResponses) RetryProjectRestoreWithResponse(ctx context.Contex
 
 // GetProjectTimelineWithResponse Read project history
 //
+// List project commits newest first with workspace and snapshot IDs.
+// A page may end early to keep a large set of entries together.
+// Use next_cursor until it is absent.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -11907,8 +12161,10 @@ func (c *ClientWithResponses) GetSnapshotFileWithResponse(ctx context.Context, s
 
 // PinSnapshotWithBodyWithResponse Retain a snapshot
 //
+// Retain a snapshot with a reason and optional future expiry. Requires
+// workspace write access. A pin grants no additional access.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, idempotency_key_reuse, storage_unavailable.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -11923,8 +12179,10 @@ func (c *ClientWithResponses) PinSnapshotWithBodyWithResponse(ctx context.Contex
 
 // PinSnapshotWithResponse Retain a snapshot
 //
+// Retain a snapshot with a reason and optional future expiry. Requires
+// workspace write access. A pin grants no additional access.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, idempotency_key_reuse, storage_unavailable.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -11939,8 +12197,9 @@ func (c *ClientWithResponses) PinSnapshotWithResponse(ctx context.Context, snaps
 
 // ListPinsWithResponse List active pins
 //
+// List active, unexpired pins for a readable snapshot.
 // Errors: invalid_request, unauthenticated, capability_denied, not_found,
-// conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+// db_unavailable, storage_unavailable.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -13351,19 +13610,12 @@ func ParseDeletePinResponse(rsp *http.Response) (*DeletePinResponse, error) {
 		}
 		response.JSON404 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest Conflict
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 410:
-		var dest Gone
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON410 = &dest
+		response.JSON503 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -13548,19 +13800,12 @@ func ParseListProjectCommitsResponse(rsp *http.Response) (*ListProjectCommitsRes
 		}
 		response.JSON404 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest Conflict
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 410:
-		var dest Gone
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON410 = &dest
+		response.JSON503 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -13637,6 +13882,27 @@ func ParseCreateProjectCommitResponse(rsp *http.Response) (*CreateProjectCommitR
 		}
 		response.JSON410 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest RequestTooLarge
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -13698,19 +13964,12 @@ func ParseGetProjectCommitResponse(rsp *http.Response) (*GetProjectCommitRespons
 		}
 		response.JSON404 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest Conflict
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 410:
-		var dest Gone
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON410 = &dest
+		response.JSON503 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -13773,19 +14032,26 @@ func ParseGetProjectDiffResponse(rsp *http.Response) (*GetProjectDiffResponse, e
 		}
 		response.JSON404 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest Conflict
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON409 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 410:
 		var dest Gone
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON410 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -13794,6 +14060,19 @@ func ParseGetProjectDiffResponse(rsp *http.Response) (*GetProjectDiffResponse, e
 		}
 		response.JSONDefault = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers GetProjectDiffResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil
@@ -13862,6 +14141,34 @@ func ParseRestoreProjectResponse(rsp *http.Response) (*RestoreProjectResponse, e
 		}
 		response.JSON410 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest RequestTooLarge
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -13869,6 +14176,19 @@ func ParseRestoreProjectResponse(rsp *http.Response) (*RestoreProjectResponse, e
 		}
 		response.JSONDefault = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers RestoreProjectResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil
@@ -13923,19 +14243,12 @@ func ParseGetProjectRestoreResponse(rsp *http.Response) (*GetProjectRestoreRespo
 		}
 		response.JSON404 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest Conflict
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 410:
-		var dest Gone
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON410 = &dest
+		response.JSON503 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -14012,6 +14325,20 @@ func ParseRetryProjectRestoreResponse(rsp *http.Response) (*RetryProjectRestoreR
 		}
 		response.JSON410 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RateLimited
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -14019,6 +14346,19 @@ func ParseRetryProjectRestoreResponse(rsp *http.Response) (*RetryProjectRestoreR
 		}
 		response.JSONDefault = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers RetryProjectRestoreResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil
@@ -14073,19 +14413,12 @@ func ParseGetProjectTimelineResponse(rsp *http.Response) (*GetProjectTimelineRes
 		}
 		response.JSON404 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest Conflict
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 410:
-		var dest Gone
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON410 = &dest
+		response.JSON503 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -14419,12 +14752,26 @@ func ParsePinSnapshotResponse(rsp *http.Response) (*PinSnapshotResponse, error) 
 		}
 		response.JSON409 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 410:
-		var dest Gone
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest RequestTooLarge
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON410 = &dest
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -14487,19 +14834,12 @@ func ParseListPinsResponse(rsp *http.Response) (*ListPinsResponse, error) {
 		}
 		response.JSON404 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest Conflict
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 410:
-		var dest Gone
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON410 = &dest
+		response.JSON503 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error

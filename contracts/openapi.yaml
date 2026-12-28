@@ -130,8 +130,9 @@ info:
       belongs to before authorization. A resource that does not exist and a
       resource of another workspace the caller cannot access give the same
       `404 not_found`. In module mode a request sees exactly the resources
-      of its project; the project endpoints answer `404` there, because the
-      host platform owns the projects.
+      of its project. The host owns the project collection and project detail,
+      which return `404` in module mode. Project history and restore routes
+      remain available within the authorized project.
     * **Leases.** A commit, restore, explicit snapshot or upload completion
       that overlaps a lease requires both X-MFGraph-Lock-Id and
       X-MFGraph-Fencing-Token. One pair is accepted per request.
@@ -1759,8 +1760,14 @@ paths:
       operationId: createProjectCommit
       summary: Record a set of workspace snapshots
       description: |
+        Record immutable references without moving workspace heads. Requires read
+        and write on the project and read access to every included workspace.
+        Use explicit snapshots or sample branch heads with auto_heads. Omitting
+        entries in that mode selects all active workspaces. The parent and
+        expected_generation constrain the main project ref. Its initial generation
+        is zero. A competing writer returns 409 project_ref_conflict.
         Errors: invalid_request, unauthenticated, capability_denied, not_found,
-        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+        db_unavailable, project_ref_conflict, snapshot_missing, idempotency_key_reuse.
       parameters:
         - $ref: '#/components/parameters/RequestId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -1790,14 +1797,22 @@ paths:
           $ref: '#/components/responses/Conflict'
         '410':
           $ref: '#/components/responses/Gone'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/Error'
     get:
       operationId: listProjectCommits
       summary: List project versions
       description: |
+        List commits newest first, including workspace and snapshot IDs.
+        The next cursor continues at a commit boundary, as on the timeline.
         Errors: invalid_request, unauthenticated, capability_denied, not_found,
-        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+        db_unavailable.
       parameters:
         - $ref: '#/components/parameters/RequestId'
         - $ref: '#/components/parameters/ProjectId'
@@ -1818,10 +1833,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '410':
-          $ref: '#/components/responses/Gone'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/Error'
   /api/v1/projects/{project_id}/commits/{commit_id}:
@@ -1829,8 +1842,9 @@ paths:
       operationId: getProjectCommit
       summary: Read a project version
       description: |
+        Read a commit with full entries after checking every member workspace.
         Errors: invalid_request, unauthenticated, capability_denied, not_found,
-        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+        db_unavailable.
       parameters:
         - $ref: '#/components/parameters/RequestId'
         - $ref: '#/components/parameters/ProjectId'
@@ -1850,10 +1864,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '410':
-          $ref: '#/components/responses/Gone'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/Error'
   /api/v1/projects/{project_id}/timeline:
@@ -1861,8 +1873,11 @@ paths:
       operationId: getProjectTimeline
       summary: Read project history
       description: |
+        List project commits newest first with workspace and snapshot IDs.
+        A page may end early to keep a large set of entries together.
+        Use next_cursor until it is absent.
         Errors: invalid_request, unauthenticated, capability_denied, not_found,
-        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+        db_unavailable.
       parameters:
         - $ref: '#/components/parameters/RequestId'
         - $ref: '#/components/parameters/ProjectId'
@@ -1883,10 +1898,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '410':
-          $ref: '#/components/responses/Gone'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/Error'
   /api/v1/projects/{project_id}/diff:
@@ -1894,8 +1907,10 @@ paths:
       operationId: getProjectDiff
       summary: Compare project versions
       description: |
+        Return a workspace summary and file metadata. The limit applies to all
+        file changes combined. Truncation never drops a workspace summary.
         Errors: invalid_request, unauthenticated, capability_denied, not_found,
-        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+        db_unavailable, snapshot_missing, blob_missing, rate_limited, storage_unavailable.
       parameters:
         - $ref: '#/components/parameters/RequestId'
         - $ref: '#/components/parameters/ProjectId'
@@ -1925,10 +1940,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
         '410':
           $ref: '#/components/responses/Gone'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/Error'
   /api/v1/projects/{project_id}/restore:
@@ -1936,8 +1953,16 @@ paths:
       operationId: restoreProject
       summary: Restore selected workspaces
       description: |
+        Require read and write access to every selected workspace before creating
+        an operation. Omit workspaces to select all entries. An empty, duplicate
+        or null selection is invalid. Each workspace publishes its pre-restore
+        snapshot, new head and result together. The project ref stays fixed.
+        A 200 response can report failed or partial. Inspect the entries for
+        conflict, lock_conflict, stale_fencing, lock_expired, snapshot_missing,
+        blob_missing or backend errors. Both proof headers apply to one workspace.
+        Repeat the same key and body to resume interrupted work.
         Errors: invalid_request, unauthenticated, capability_denied, not_found,
-        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+        db_unavailable, stale_fencing, idempotency_key_reuse, rate_limited.
       parameters:
         - $ref: '#/components/parameters/RequestId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -1969,6 +1994,14 @@ paths:
           $ref: '#/components/responses/Conflict'
         '410':
           $ref: '#/components/responses/Gone'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/Error'
   /api/v1/projects/{project_id}/restore-operations/{operation_id}:
@@ -1976,8 +2009,9 @@ paths:
       operationId: getProjectRestore
       summary: Read restore results
       description: |
+        Read persisted workspace results after checking every member workspace.
         Errors: invalid_request, unauthenticated, capability_denied, not_found,
-        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+        db_unavailable.
       parameters:
         - $ref: '#/components/parameters/RequestId'
         - $ref: '#/components/parameters/ProjectId'
@@ -1997,10 +2031,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '410':
-          $ref: '#/components/responses/Gone'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/Error'
   /api/v1/projects/{project_id}/restore-operations/{operation_id}/retry:
@@ -2008,8 +2040,13 @@ paths:
       operationId: retryProjectRestore
       summary: Retry failed workspaces
       description: |
+        Send no body. Resume an interrupted attempt or retry only failed entries
+        against fresh branch generations. Completed entries are never repeated.
+        Both proof headers apply to one workspace. Inspect the 200 response for
+        per-entry conflict, lock_conflict, stale_fencing, lock_expired,
+        snapshot_missing, blob_missing or backend errors.
         Errors: invalid_request, unauthenticated, capability_denied, not_found,
-        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+        db_unavailable, stale_fencing, idempotency_key_reuse, rate_limited.
       parameters:
         - $ref: '#/components/parameters/RequestId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -2036,6 +2073,10 @@ paths:
           $ref: '#/components/responses/Conflict'
         '410':
           $ref: '#/components/responses/Gone'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/Error'
   /api/v1/snapshots/{snapshot_id}/pin:
@@ -2043,8 +2084,10 @@ paths:
       operationId: pinSnapshot
       summary: Retain a snapshot
       description: |
+        Retain a snapshot with a reason and optional future expiry. Requires
+        workspace write access. A pin grants no additional access.
         Errors: invalid_request, unauthenticated, capability_denied, not_found,
-        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+        db_unavailable, idempotency_key_reuse, storage_unavailable.
       parameters:
         - $ref: '#/components/parameters/RequestId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -2072,8 +2115,12 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
-        '410':
-          $ref: '#/components/responses/Gone'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/Error'
   /api/v1/snapshots/{snapshot_id}/pins:
@@ -2081,8 +2128,9 @@ paths:
       operationId: listPins
       summary: List active pins
       description: |
+        List active, unexpired pins for a readable snapshot.
         Errors: invalid_request, unauthenticated, capability_denied, not_found,
-        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+        db_unavailable, storage_unavailable.
       parameters:
         - $ref: '#/components/parameters/RequestId'
         - $ref: '#/components/parameters/SnapshotId'
@@ -2101,10 +2149,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '410':
-          $ref: '#/components/responses/Gone'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/Error'
   /api/v1/pins/{pin_id}:
@@ -2112,8 +2158,10 @@ paths:
       operationId: deletePin
       summary: Release a pin
       description: |
+        Release a pin. Its owner needs write access. Other actors need admin.
+        An authorized repeated release also returns 204.
         Errors: invalid_request, unauthenticated, capability_denied, not_found,
-        conflict, lock_conflict, stale_fencing, lock_expired, db_unavailable, storage_unavailable.
+        db_unavailable.
       parameters:
         - $ref: '#/components/parameters/RequestId'
         - $ref: '#/components/parameters/PinId'
@@ -2128,10 +2176,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '410':
-          $ref: '#/components/responses/Gone'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/Error'
 components:
@@ -2325,7 +2371,7 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     Gone:
-      description: '`blob_missing`, `upload_expired` or `lock_expired`.'
+      description: '`blob_missing`, `snapshot_missing`, `upload_expired` or `lock_expired`.'
       content:
         application/json:
           schema:
@@ -2770,6 +2816,7 @@ components:
           format: int64
     ProjectEntry:
       type: object
+      additionalProperties: false
       required: [workspace_id]
       properties:
         workspace_id:
@@ -2786,19 +2833,23 @@ components:
           $ref: '#/components/schemas/Timestamp'
     NewProjectCommit:
       type: object
+      additionalProperties: false
       required: [message]
       properties:
         entries:
+          minItems: 1
           type: array
           items:
             $ref: '#/components/schemas/ProjectEntry'
         message:
           type: string
+          maxLength: 1024
         parent_commit_id:
           $ref: '#/components/schemas/ULID'
         auto_heads:
           type: boolean
         expected_generation:
+          minimum: 0
           type: integer
           format: int64
     ProjectCommit:
@@ -2820,8 +2871,10 @@ components:
           items:
             $ref: '#/components/schemas/ProjectEntry'
         consistency:
+          description: Explicit snapshot references (explicit) or sampled branch heads (observed).
           type: string
         as_of_event_seq:
+          description: Committed event position after sampling heads. Present only for observed commits.
           type: integer
           format: int64
         created_at:
@@ -2880,12 +2933,15 @@ components:
           type: boolean
     NewProjectRestore:
       type: object
+      additionalProperties: false
       required: [project_commit_id]
       properties:
         project_commit_id:
           $ref: '#/components/schemas/ULID'
         workspaces:
           type: array
+          minItems: 1
+          uniqueItems: true
           items:
             $ref: '#/components/schemas/ULID'
     RestoreEntry:
@@ -2904,6 +2960,7 @@ components:
           $ref: '#/components/schemas/ULID'
         status:
           type: string
+          description: One of pending, completed or failed.
         error_code:
           type: string
         error_message:
@@ -2920,6 +2977,7 @@ components:
           $ref: '#/components/schemas/ULID'
         status:
           type: string
+          description: One of pending, completed, partial or failed.
         attempt:
           type: integer
           format: int64
@@ -2933,10 +2991,12 @@ components:
           $ref: '#/components/schemas/Timestamp'
     NewPin:
       type: object
+      additionalProperties: false
       required: [reason]
       properties:
         reason:
           type: string
+          description: Nonblank reason, at most 255 UTF-8 bytes.
         expires_at:
           $ref: '#/components/schemas/Timestamp'
     Pin:
@@ -3014,7 +3074,8 @@ components:
           description: |
             Stable machine-readable code: invalid_request, unauthenticated,
             forbidden, capability_denied, not_found, conflict, idempotency_key_reuse,
-            upload_expired, blob_missing, precondition_failed,
+            upload_expired, blob_missing, snapshot_missing, project_ref_conflict,
+            lock_conflict, stale_fencing, lock_expired, precondition_failed,
             quota_exceeded, file_too_large, request_too_large, invalid_path,
             unsupported_format, rate_limited, internal, not_implemented,
             storage_unavailable, db_unavailable.
